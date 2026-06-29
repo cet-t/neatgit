@@ -3,20 +3,20 @@
 #[derive(Debug)]
 pub struct App {
     pub is_quit: bool,
-    pub mode: Mode,
+    pub screen: Screen,
 }
 
 impl App {
     pub fn new() -> Self {
         App {
             is_quit: false,
-            mode: Mode::File,
+            screen: Screen::Log,
         }
     }
 }
 
 #[derive(Debug)]
-pub enum Mode {
+pub enum Screen {
     File,
     Log,
     Branch,

@@ -1,25 +1,37 @@
 pub mod app;
 pub mod event;
 pub mod ui;
+pub mod git;
 
 use color_eyre::Result;
+use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::{DefaultTerminal, crossterm::event::read};
 
-use crate::app::App;
+use crate::app::{App, Screen};
+use crate::event::EventHandler;
 
 fn main() -> Result<()> {
-    // TODO: appの初期化
     let mut ap = App::new();
+    let event_handler = EventHandler::new(250);
 
-    ratatui::run(|terminal| app(terminal, &mut ap))?;
+    ratatui::run(|terminal| app(terminal, &mut ap, event_handler))?;
     Ok(())
 }
 
-fn app(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
+fn app(terminal: &mut DefaultTerminal, app: &mut App, event_handler: EventHandler) -> Result<()> {
     while !app.is_quit {
-        terminal.draw(|frame| ui::render(frame))?;
-        if read()?.is_key_press() {
-            app.is_quit = true;
+        terminal.draw(|frame| ui::render(frame, app))?;
+        match event_handler.next()? {
+           Event::Key(e) => {
+               match e.code {
+                   KeyCode::Char('q') => app.is_quit = true,
+                   KeyCode::Char('1') => app.screen = Screen::Log,
+                   KeyCode::Char('2') => app.screen = Screen::File,
+                   KeyCode::Char('3') => app.screen = Screen::Branch,
+                   _ => {}
+               }
+           },
+           _ => {},
         }
     }
     Ok(())
