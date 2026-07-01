@@ -28,6 +28,8 @@ fn app(terminal: &mut DefaultTerminal, app: &mut App, event_handler: EventHandle
                    KeyCode::Char('1') => app.screen = Screen::Log,
                    KeyCode::Char('2') => app.screen = Screen::File,
                    KeyCode::Char('3') => app.screen = Screen::Branch,
+                   KeyCode::Char(':') => app.mode = app::Mode::Command,
+                   KeyCode::Esc => app.mode = app::Mode::Normal,
                    _ => {}
                }
            },

@@ -1,14 +1,12 @@
-use std::fs::File;
-
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout},
-    style::{Style, Stylize},
+    layout::{Constraint, Direction, Layout, Rect},
+    style::{Color, Style, Stylize},
     text::Line,
-    widgets::{Block, BorderType, Borders, Tabs},
+    widgets::{Block, BorderType, Borders, Clear, Tabs},
 };
 
-use crate::app::{App, Screen};
+use crate::app::{App, Mode, Screen};
 
 // 描画
 pub fn render(frame: &mut Frame, app: &App) {
@@ -58,9 +56,49 @@ pub fn render(frame: &mut Frame, app: &App) {
         .padding(" ", " ")
         .divider("|");
 
+    // Popup Block
+    let popup_block = Block::default()
+        .title(" Command Pad ")
+        .green()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded);
+
+    let popup_area = centered_rect(60, 30, frame.area());
+
     // 描画
     frame.render_widget(&tab, header);
     frame.render_widget(&main_block, left);
     frame.render_widget(&header_block, right);
     frame.render_widget(&header_block, footer);
+
+
+    match app.mode {
+        Mode::Command => {
+            frame.render_widget(Clear, popup_area);
+            frame.render_widget(&popup_block, popup_area);
+        },
+        _ => {}
+    }
+}
+
+fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
+    // Cut the given rectangle into three vertical pieces
+    let popup_layout = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage((100 - percent_y) / 2),
+            Constraint::Percentage(percent_y),
+            Constraint::Percentage((100 - percent_y) / 2),
+        ])
+        .split(r);
+
+    // Then cut the middle vertical piece into three width-wise pieces
+    Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage((100 - percent_x) / 2),
+            Constraint::Percentage(percent_x),
+            Constraint::Percentage((100 - percent_x) / 2),
+        ])
+        .split(popup_layout[1])[1] // Return the middle chunk
 }
