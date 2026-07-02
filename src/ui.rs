@@ -2,8 +2,8 @@ use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Style, Stylize},
-    text::Line,
-    widgets::{Block, BorderType, Borders, Clear, Tabs},
+    text::{Line, Text},
+    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Tabs},
 };
 
 use crate::app::{App, Mode, Screen};
@@ -65,6 +65,11 @@ pub fn render(frame: &mut Frame, app: &App) {
 
     let popup_area = centered_rect(60, 30, frame.area());
 
+    let popup_paragraph = Paragraph::new(format!("> {}", app.input_command))
+        .block(Block::default()
+            .borders(Borders::NONE)
+            .padding(Padding::new(1, 1, 1, 1)));
+
     // 描画
     frame.render_widget(&tab, header);
     frame.render_widget(&main_block, left);
@@ -76,6 +81,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         Mode::Command => {
             frame.render_widget(Clear, popup_area);
             frame.render_widget(&popup_block, popup_area);
+            frame.render_widget(&popup_paragraph, popup_area);
         },
         _ => {}
     }

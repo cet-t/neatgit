@@ -5,6 +5,7 @@ pub struct App {
     pub is_quit: bool,
     pub screen: Screen,
     pub mode: Mode,
+    pub input_command: String,
 }
 
 impl App {
@@ -13,6 +14,7 @@ impl App {
             is_quit: false,
             screen: Screen::Log,
             mode: Mode::Normal,
+            input_command: String::new(),
         }
     }
 }
