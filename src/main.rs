@@ -1,7 +1,7 @@
 pub mod app;
 pub mod event;
-pub mod ui;
 pub mod git;
+pub mod ui;
 pub mod update;
 
 use color_eyre::Result;
@@ -14,7 +14,7 @@ use crate::update::update;
 
 fn main() -> Result<()> {
     // TODO: gitディレクトリなのか確認
-    let mut ap = App::new();
+    let mut ap = App::new()?;
     let event_handler = EventHandler::new(250);
 
     ratatui::run(|terminal| app(terminal, &mut ap, event_handler))?;

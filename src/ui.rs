@@ -33,7 +33,8 @@ pub fn render(frame: &mut Frame, app: &App) {
                 Screen::File => " File ",
                 Screen::Branch => " Branch ",
             }
-        }).blue()
+        })
+        .blue()
         .border_type(BorderType::Rounded)
         .borders(Borders::ALL);
 
@@ -50,7 +51,6 @@ pub fn render(frame: &mut Frame, app: &App) {
                 Screen::File => 1,
                 Screen::Branch => 2,
             }
-            
         })
         .highlight_style(Style::default().blue())
         .padding(" ", " ")
@@ -65,10 +65,11 @@ pub fn render(frame: &mut Frame, app: &App) {
 
     let popup_area = centered_rect(60, 30, frame.area());
 
-    let popup_paragraph = Paragraph::new(format!("> {}", app.input_command))
-        .block(Block::default()
+    let popup_paragraph = Paragraph::new(format!("> {}", app.input_command)).block(
+        Block::default()
             .borders(Borders::NONE)
-            .padding(Padding::new(1, 1, 1, 1)));
+            .padding(Padding::new(1, 1, 1, 1)),
+    );
 
     // 描画
     frame.render_widget(&tab, header);
@@ -76,13 +77,12 @@ pub fn render(frame: &mut Frame, app: &App) {
     frame.render_widget(&header_block, right);
     frame.render_widget(&header_block, footer);
 
-
     match app.mode {
         Mode::Command => {
             frame.render_widget(Clear, popup_area);
             frame.render_widget(&popup_block, popup_area);
             frame.render_widget(&popup_paragraph, popup_area);
-        },
+        }
         _ => {}
     }
 }
