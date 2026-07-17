@@ -38,10 +38,16 @@ I'm currently experimenting with the architecture, state management, and UI layo
 - Search
 - Configurable key bindings
 
+## Requirements
+
+- **Rust**: 1.85.0 or later (uses Rust 2024 edition)
+- **Git**: 2.30.0 or later
+- **OS**: Linux (primarily developed and tested)
+
 ## Building
 
 ```bash
-cargo build
+cargo build --release
 ```
 
 ## Running

@@ -131,6 +131,27 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_log_edge_cases() {
+        // 不正な行、空行、足りない項目はスキップされること
+        let output = "\
+invalid_line_no_delimiters
+hash|parents|author|time (missing message)
+||||
+a|b|c|d|
+\
+"
+        .to_string();
+        let commits = parse_log(output);
+        // "||||" は5つのパートがあるのでパースされる (メッセージは空)
+        // "a|b|c|d|" も5つのパートがあるのでパースされる (メッセージは空)
+        assert_eq!(commits.len(), 2);
+        assert_eq!(commits[0].hash, "");
+        assert_eq!(commits[0].message, "");
+        assert_eq!(commits[1].hash, "a");
+        assert_eq!(commits[1].message, "");
+    }
+
+    #[test]
     fn test_parse_branch() {
         let output = "*\tmain\n\tdevelop\n\tfeature/login\n".to_string();
 
@@ -142,5 +163,22 @@ mod tests {
 
         assert!(!branches[1].is_head);
         assert_eq!(branches[1].name, "develop");
+    }
+
+    #[test]
+    fn test_parse_branch_edge_cases() {
+        // リモートブランチや特殊なフォーマット
+        let output = "\
+* (HEAD detached at 1234567)
+  remotes/origin/main
+  \
+"
+        .to_string();
+        let branches = parse_branch(output);
+        assert_eq!(branches.len(), 2);
+        assert!(branches[0].is_head);
+        assert_eq!(branches[0].name, "(HEAD detached at 1234567)");
+        assert!(!branches[1].is_head);
+        assert_eq!(branches[1].name, "remotes/origin/main");
     }
 }

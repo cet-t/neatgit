@@ -5,10 +5,9 @@ pub mod ui;
 pub mod update;
 
 use color_eyre::Result;
-use crossterm::event::{Event, KeyCode, KeyEvent};
-use ratatui::{DefaultTerminal, crossterm::event::read};
+use ratatui::DefaultTerminal;
 
-use crate::app::{App, Mode, Screen};
+use crate::app::App;
 use crate::event::EventHandler;
 use crate::update::update;
 
