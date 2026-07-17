@@ -2,8 +2,14 @@
 name = "yagit"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85.0"
+
 
 [dependencies]
 color-eyre = "0.6.5"
 crossterm = "0.29.0"
 ratatui = "0.30.2"
+shell-words = "1.1.0"
+
+[dev-dependencies]
+tempfile = "3.10.1"

@@ -1,8 +1,8 @@
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Style, Stylize},
-    text::{Line, Text},
+    style::{Style, Stylize},
+    text::Line,
     widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Tabs},
 };
 
@@ -77,13 +77,10 @@ pub fn render(frame: &mut Frame, app: &App) {
     frame.render_widget(&header_block, right);
     frame.render_widget(&header_block, footer);
 
-    match app.mode {
-        Mode::Command => {
-            frame.render_widget(Clear, popup_area);
-            frame.render_widget(&popup_block, popup_area);
-            frame.render_widget(&popup_paragraph, popup_area);
-        }
-        _ => {}
+    if let Mode::Command = app.mode {
+        frame.render_widget(Clear, popup_area);
+        frame.render_widget(&popup_block, popup_area);
+        frame.render_widget(&popup_paragraph, popup_area);
     }
 }
 
