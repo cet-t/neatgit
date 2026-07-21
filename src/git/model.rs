@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 // Gitリポジトリのスナップショット
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct RepositoryState {
     pub root_path: std::path::PathBuf,
     pub branches: Vec<Branch>,
@@ -9,6 +9,13 @@ pub struct RepositoryState {
     pub head: String,
     pub files: Vec<GitFile>,
     pub stashes: Vec<Stash>,
+}
+
+impl RepositoryState {
+    /// 現在のHEADが指しているブランチを取得する
+    pub fn current_branch(&self) -> Option<&Branch> {
+        self.branches.iter().find(|b| b.is_head)
+    }
 }
 
 #[derive(Debug)]

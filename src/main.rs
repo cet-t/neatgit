@@ -5,18 +5,25 @@ pub mod ui;
 pub mod update;
 
 use color_eyre::Result;
-use ratatui::DefaultTerminal;
 
-use crate::app::AppState;
+use crate::app::{AppState, Config};
 use crate::event::EventHandler;
-use crate::git::service::GitService;
+use crate::git::service;
+use crate::ui::model::UiState;
 
 fn main() -> Result<()> {
     // TODO: gitのバージョンを確認しバリデーション処理
-    let event_handler = EventHandler::new(250);
-    let repo_state = GitService::load_repository_state()?;
 
-    // ratatui::run(|terminal| app(terminal, &mut ap, event_handler))?;
+    let _event_handler = EventHandler::new(250);
+    let app_state = AppState {
+        repo_state: service::load_repository_state()?,
+        ui_state: UiState::default(),
+        is_quit: false,
+        config: Config::default(),
+    };
+
+    println!("{:?}", app_state);
+
     Ok(())
 }
 

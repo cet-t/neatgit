@@ -119,7 +119,7 @@ pub fn parse_file(output: String) -> Vec<GitFile> {
                 // 2 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <X><score> <path><sep><origPath>
                 if let Some((tokens, rest)) = split_git_status_line(trimmed, 9) {
                     let xy = tokens[1];
-                    let path_part = rest.split(|c| c == '\t' || c == '\0').next().unwrap_or("");
+                    let path_part = rest.split(['\t', '\0']).next().unwrap_or("");
                     if !path_part.is_empty() && xy.len() == 2 {
                         let mut chars = xy.chars();
                         let index_char = chars.next().unwrap();

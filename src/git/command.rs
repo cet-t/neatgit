@@ -47,6 +47,7 @@ pub fn stash_list() -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
+// HEADを取得
 pub fn get_head() -> Result<String> {
     let output = Command::new("git").args(["rev-parse", "HEAD"]).output()?;
     Ok(String::from_utf8(output.stdout)?)
