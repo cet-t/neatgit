@@ -5,25 +5,32 @@ pub mod ui;
 pub mod update;
 
 use color_eyre::Result;
-use ratatui::DefaultTerminal;
 
-use crate::app::App;
+use crate::app::{AppState, Config};
 use crate::event::EventHandler;
-use crate::update::update;
+use crate::git::service;
+use crate::ui::model::UiState;
 
 fn main() -> Result<()> {
-    // TODO: gitディレクトリなのか確認
-    let mut ap = App::new()?;
-    let event_handler = EventHandler::new(250);
+    // TODO: gitのバージョンを確認しバリデーション処理
 
-    ratatui::run(|terminal| app(terminal, &mut ap, event_handler))?;
+    let _event_handler = EventHandler::new(250);
+    let app_state = AppState {
+        repo_state: service::load_repository_state()?,
+        ui_state: UiState::default(),
+        is_quit: false,
+        config: Config::default(),
+    };
+
+    println!("{:?}", app_state);
+
     Ok(())
 }
 
-fn app(terminal: &mut DefaultTerminal, app: &mut App, event_handler: EventHandler) -> Result<()> {
-    while !app.is_quit {
-        terminal.draw(|frame| ui::render(frame, app))?;
-        let _ = update(app, &event_handler);
-    }
-    Ok(())
-}
+// fn app(terminal: &mut DefaultTerminal, app: &mut App, event_handler: EventHandler) -> Result<()> {
+//     while !app.is_quit {
+//         terminal.draw(|frame| ui::render(frame, app))?;
+//         let _ = update(app, &event_handler);
+//     }
+//     Ok(())
+// }
