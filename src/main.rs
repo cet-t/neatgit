@@ -3,6 +3,7 @@ pub mod event;
 pub mod git;
 pub mod ui;
 pub mod update;
+pub mod message;
 
 use color_eyre::Result;
 
