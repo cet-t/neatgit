@@ -1,5 +1,6 @@
 //! 各UIが発信するメッセージを定義するモジュール
 
+use color_eyre::eyre::Error;
 use crossterm::event::Event;
 
 use crate::{git::model::RepositoryState, ui::model::Screen};
@@ -12,8 +13,10 @@ pub enum Message {
     // ──────────────────────────────
     /// アプリケーションを終了する
     Quit,
-    /// ターミナル入力
+    /// ターミナルからのイベント通知
     TerminalEvent(Event),
+    /// 何もしない
+    None,
 
     // ──────────────────────────────
     // 画面ナビゲーション
@@ -88,4 +91,6 @@ pub enum Message {
     Reload,
     /// Git処理の終了通知
     FinishGitProcess(RepositoryState),
+    /// Git処理の失敗
+    GitFailed(Error),
 }

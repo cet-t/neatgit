@@ -38,8 +38,11 @@ pub fn branch(path: &PathBuf) -> Result<String> {
 }
 
 // fetchの実行
-pub fn fetch() -> Result<()> {
-    let _ = Command::new("git").args(["fetch"]).output()?;
+pub fn fetch(path: &PathBuf) -> Result<()> {
+    let _ = Command::new("git")
+        .current_dir(path)
+        .args(["fetch"])
+        .output()?;
     Ok(())
 }
 

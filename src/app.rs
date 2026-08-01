@@ -3,7 +3,6 @@
 use std::sync::mpsc;
 
 use crate::{
-    event::EventHandler,
     git::{model::RepositoryState, service::GitService},
     message::Message,
     ui::model::UiState,
@@ -25,7 +24,7 @@ impl Default for Config {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct AppState {
     pub repo_state: RepositoryState,
     pub ui_state: UiState,
@@ -33,8 +32,6 @@ pub struct AppState {
     pub config: Config,
 }
 
-// IDEA:
-// 将来、GitServiceをオブジェクト化した場合にはApplicationにGitServiceを持たせる
 #[derive(Debug)]
 pub struct Application {
     pub app_state: AppState,

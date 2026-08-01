@@ -10,7 +10,7 @@ use crate::git::{
 };
 
 /// GitServiceの責務は
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct GitService {
     pub root_path: PathBuf,
 }
@@ -36,6 +36,10 @@ impl GitService {
     // push
     // pull
     // fetch
+    pub fn fetch(&self) -> Result<RepositoryState> {
+        command::fetch(&self.root_path)?;
+        self.load_repository_state()
+    }
     // commit
     // merge
 }
