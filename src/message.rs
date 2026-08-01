@@ -1,15 +1,19 @@
 //! 各UIが発信するメッセージを定義するモジュール
 
-use crate::ui::model::Screen;
+use crossterm::event::Event;
+
+use crate::{git::model::RepositoryState, ui::model::Screen};
 
 /// UIコンポーネントやイベントハンドラから発信されるメッセージ
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Message {
     // ──────────────────────────────
     // アプリケーション制御
     // ──────────────────────────────
     /// アプリケーションを終了する
     Quit,
+    /// ターミナル入力
+    TerminalEvent(Event),
 
     // ──────────────────────────────
     // 画面ナビゲーション
@@ -44,6 +48,12 @@ pub enum Message {
     OpenBranchCreateDialog,
     /// 現在のダイアログを閉じる
     CloseDialog,
+    /// コマンド入力を受けつける
+    InputCommand(String),
+    /// ブランチ名入力を受けつける
+    InputBranchName(String),
+    /// コミットコメント入力を受けつける
+    InputCommitComment(String),
 
     // ──────────────────────────────
     // Git 操作
@@ -76,4 +86,6 @@ pub enum Message {
     DeleteBranch,
     /// リポジトリの状態を再読み込みする
     Reload,
+    /// Git処理の終了通知
+    FinishGitProcess(RepositoryState),
 }

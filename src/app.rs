@@ -1,6 +1,13 @@
 // AppStateはアプリケーション全体のステータスを担当する
 
-use crate::{git::{model::RepositoryState}, ui::model::UiState};
+use std::sync::mpsc;
+
+use crate::{
+    event::EventHandler,
+    git::{model::RepositoryState, service::GitService},
+    message::Message,
+    ui::model::UiState,
+};
 
 // Config
 #[derive(Debug)]
@@ -26,3 +33,12 @@ pub struct AppState {
     pub config: Config,
 }
 
+// IDEA:
+// 将来、GitServiceをオブジェクト化した場合にはApplicationにGitServiceを持たせる
+#[derive(Debug)]
+pub struct Application {
+    pub app_state: AppState,
+    pub git_service: GitService,
+    pub sender: mpsc::Sender<Message>,
+    pub receiver: mpsc::Receiver<Message>,
+}
