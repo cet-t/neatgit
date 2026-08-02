@@ -68,3 +68,12 @@ pub fn get_head() -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
+/// Git pull コマンド
+pub fn pull(path: &PathBuf) -> Result<()> {
+    let _ = Command::new("git")
+        .current_dir(path)
+        .args(["pull"])
+        .output()?;
+    Ok(())
+}
+

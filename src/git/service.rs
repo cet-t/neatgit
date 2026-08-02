@@ -34,7 +34,13 @@ impl GitService {
     }
     // Gitで使える機能は以下に追加する
     // push
-    // pull
+
+    /// pullコマンドを実行しGitの状態を返す
+    pub fn pull(&self) -> Result<RepositoryState> {
+        command::pull(&self.root_path)?;
+        self.load_repository_state()
+    }
+
     // fetch
     pub fn fetch(&self) -> Result<RepositoryState> {
         command::fetch(&self.root_path)?;
@@ -48,3 +54,4 @@ impl GitService {
 pub fn get_root_path() -> Result<PathBuf> {
     command::root_path()
 }
+

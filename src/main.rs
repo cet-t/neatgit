@@ -44,7 +44,8 @@ fn main() -> Result<()> {
 /// アプリケーションを起動
 fn run_app(terminal: &mut DefaultTerminal, mut app: Application) -> Result<()> {
     while !app.app_state.is_quit {
-        println!("{:?}", app.app_state.repo_state);
+        let _ = terminal.draw(|frame| ui::render(frame, &app));
+        println!("{:?}", app.app_state.ui_state);
         let message = match app.receiver.recv()? {
             // TerminalEventはメッセージに変換
             Message::TerminalEvent(e) => event_to_message(&e, &app.app_state.ui_state),

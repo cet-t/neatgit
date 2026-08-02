@@ -77,6 +77,8 @@ pub enum Message {
     UnstageFile,
     /// 変更を破棄する（`git restore`）
     DiscardChanges,
+    /// スタッシュを保存する（`git stash save`）
+    StashSave,
     /// 変更をスタッシュする（`git stash push`）
     StashPush,
     /// 選択中のスタッシュを適用する（`git stash pop`）
