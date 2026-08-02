@@ -95,7 +95,9 @@ pub struct CommitDialogState {}
 #[derive(Debug, Default)]
 pub struct BranchDialogState {}
 #[derive(Debug, Default)]
-pub struct ProgressDialogState {}
+pub struct ProgressDialogState {
+    pub text: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperationLog {

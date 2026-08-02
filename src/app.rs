@@ -1,6 +1,12 @@
 // AppStateはアプリケーション全体のステータスを担当する
 
-use crate::{git::{model::RepositoryState}, ui::model::UiState};
+use std::sync::mpsc;
+
+use crate::{
+    git::{model::RepositoryState, service::GitService},
+    message::Message,
+    ui::model::UiState,
+};
 
 // Config
 #[derive(Debug)]
@@ -18,7 +24,7 @@ impl Default for Config {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct AppState {
     pub repo_state: RepositoryState,
     pub ui_state: UiState,
@@ -26,3 +32,10 @@ pub struct AppState {
     pub config: Config,
 }
 
+#[derive(Debug)]
+pub struct Application {
+    pub app_state: AppState,
+    pub git_service: GitService,
+    pub sender: mpsc::Sender<Message>,
+    pub receiver: mpsc::Receiver<Message>,
+}
