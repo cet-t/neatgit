@@ -6,5 +6,5 @@ pub mod model;
 
 /// 描画処理を行なう
 pub fn render(frame: &mut Frame, _app: &Application) {
-    frame.render_widget("Hello, World", frame.area());
+    frame.render_widget("Hello!", frame.area());
 }

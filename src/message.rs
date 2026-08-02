@@ -90,7 +90,7 @@ pub enum Message {
     /// リポジトリの状態を再読み込みする
     Reload,
     /// Git処理の終了通知
-    FinishGitProcess(RepositoryState),
+    GitFinished(RepositoryState),
     /// Git処理の失敗
     GitFailed(Error),
 }

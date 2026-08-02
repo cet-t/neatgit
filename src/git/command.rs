@@ -37,7 +37,7 @@ pub fn branch(path: &PathBuf) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-// fetchの実行
+/// fetchの実行
 pub fn fetch(path: &PathBuf) -> Result<()> {
     let _ = Command::new("git")
         .current_dir(path)
@@ -51,7 +51,7 @@ pub fn root_path() -> Result<PathBuf> {
     let output = Command::new("git")
         .args(["rev-parse", "--show-toplevel"])
         .output()?;
-    Ok(PathBuf::from(String::from_utf8(output.stdout)?))
+    Ok(PathBuf::from(String::from_utf8(output.stdout)?.trim()))
 }
 
 // stash listを取得
@@ -62,8 +62,9 @@ pub fn stash_list() -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-// HEADを取得
+/// HEADを取得
 pub fn get_head() -> Result<String> {
     let output = Command::new("git").args(["rev-parse", "HEAD"]).output()?;
     Ok(String::from_utf8(output.stdout)?)
 }
+

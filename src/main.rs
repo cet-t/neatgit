@@ -21,7 +21,8 @@ fn main() -> Result<()> {
     // TODO: オプションにより起動モードを変更できるようにする
     // TODO: gitのバージョンを確認しバリデーション処理
     // GitServiceの作成
-    let git_service = GitService::init(service::get_root_path()?);
+    let root_path = service::get_root_path()?;
+    let git_service = GitService::init(root_path);
     let (sender, receiver) = mpsc::channel::<Message>();
     let app_state = AppState::default();
     let app = Application {
@@ -43,7 +44,7 @@ fn main() -> Result<()> {
 /// アプリケーションを起動
 fn run_app(terminal: &mut DefaultTerminal, mut app: Application) -> Result<()> {
     while !app.app_state.is_quit {
-        terminal.draw(|frame| ui::render(frame, &app))?;
+        println!("{:?}", app.app_state.repo_state);
         let message = match app.receiver.recv()? {
             // TerminalEventはメッセージに変換
             Message::TerminalEvent(e) => event_to_message(&e, &app.app_state.ui_state),

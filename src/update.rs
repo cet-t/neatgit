@@ -15,7 +15,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::Quit => quit(app),
         Message::Reload => reload(app),
         Message::Fetch => fetch(app),
-        Message::FinishGitProcess(state) => finish_git(state, app),
+        Message::GitFinished(state) => finish_git(state, app),
         _ => {}
     };
     Ok(())
@@ -38,7 +38,7 @@ fn reload(app: &mut Application) {
         text: "Reload Git Status".to_string(),
     };
     app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
-    runner::refresh_repository_state(app.git_service.clone(), app.sender.clone());
+    runner::exec_refresh_repository_state(app.git_service.clone(), app.sender.clone());
 }
 
 fn fetch(app: &mut Application) {
@@ -46,5 +46,5 @@ fn fetch(app: &mut Application) {
         text: "Fetch...".to_string(),
     };
     app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
-    runner::fetch(app.git_service.clone(), app.sender.clone());
+    runner::exec_fetch(app.git_service.clone(), app.sender.clone());
 }
