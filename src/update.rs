@@ -1,54 +1,199 @@
-// eventを受けてAppを更新するモジュール
+//! Messageを受けてAppStateの更新とGitServiceを介したGitコマンドの実行を行なうモジュール
 
-use std::process::Command;
+// NOTE:
+// update() currently performs both state updates and starts asynchronous Git
+// operations. If this function grows significantly or side effects become
+// difficult to manage, consider separating command dispatch into a dedicated
+// dispatcher.
 
 use color_eyre::eyre::Result;
-use crossterm::event::{Event, KeyCode};
 
 use crate::{
-    app::{App, Mode, Screen},
-    event::EventHandler,
-    git::parser::exec_status,
+    app::Application,
+    git::{model::RepositoryState, runner},
+    message::Message,
+    ui::model::{
+        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, OperationLogKind,
+        ProgressDialogState, Screen,
+    },
 };
 
-pub fn update(app: &mut App, event_handler: &EventHandler) -> Result<()> {
-    match event_handler.next()? {
-        Event::Key(e) => {
-            match app.mode {
-                // コマンドモード
-                Mode::Command => match e.code {
-                    KeyCode::Esc => {
-                        app.mode = Mode::Normal;
-                        app.input_command.clear();
-                    }
-                    KeyCode::Backspace => {
-                        app.input_command.pop();
-                    }
-                    KeyCode::Char(v) => app.input_command.push(v),
-                    KeyCode::Enter => {
-                        let _ = Command::new("git").args(["fetch"]).output()?;
-                    }
-                    _ => {}
-                },
-                // ノーマルモード
-                Mode::Normal => match e.code {
-                    KeyCode::Char('q') => app.is_quit = true,
-                    KeyCode::Char('1') => app.screen = Screen::Log,
-                    KeyCode::Char('2') => app.screen = Screen::File,
-                    KeyCode::Char('3') => app.screen = Screen::Branch,
-                    KeyCode::Char(':') => app.mode = Mode::Command,
-                    KeyCode::Esc => app.mode = Mode::Normal,
-                    KeyCode::Char('s') => {
-                        let _ = exec_status();
-                        ()
-                    }
-                    _ => {}
-                },
-            }
-        }
+/// Messageを受けてAppState更新とGitコマンドの実行をする処理
+pub fn update(message: Message, app: &mut Application) -> Result<()> {
+    match message {
+        Message::Quit => quit(app),
+        Message::Reload => reload(app),
+        Message::Fetch => fetch(app),
+        Message::GitFinished(state) => finish_git(state, app),
+        Message::GitFailed(err) => fail_git(err, app),
+        Message::CloseDialog => close_dialog(app),
+        Message::NavigateTo(screen) => navigate_to(screen, app),
+        Message::OpenCommandPalette => open_command_palette(app),
+        Message::OpenBranchCreateDialog => open_branch_create_dialog(app),
+        Message::OpenCommitDialog => open_commit_dialog(app),
         _ => {}
-    }
+    };
     Ok(())
 }
 
-fn exec_command(command: String) {}
+/// アプリケーションの終了処理
+fn quit(app: &mut Application) {
+    app.app_state.is_quit = true;
+}
+
+/// Git処理の正常完了
+fn finish_git(state: RepositoryState, app: &mut Application) {
+    app.app_state.repo_state = state;
+    app.app_state.ui_state.dialog = None;
+    app.app_state.ui_state.add_log(
+        "Git command executed successfully",
+        OperationLogKind::Normal,
+    );
+}
+
+/// Git処理の失敗
+fn fail_git(err: color_eyre::eyre::Error, app: &mut Application) {
+    app.app_state.ui_state.dialog = None;
+    app.app_state
+        .ui_state
+        .add_log(format!("Git error: {}", err), OperationLogKind::Error);
+}
+
+/// AppStateのリロード処理
+fn reload(app: &mut Application) {
+    let state = ProgressDialogState {
+        text: "Reloading Git Status...".to_string(),
+    };
+    app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
+    runner::exec_refresh_repository_state(app.git_service.clone(), app.sender.clone());
+}
+
+/// Git fetch処理
+fn fetch(app: &mut Application) {
+    let state = ProgressDialogState {
+        text: "Fetching...".to_string(),
+    };
+    app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
+    runner::exec_fetch(app.git_service.clone(), app.sender.clone());
+}
+
+/// ダイアログを閉じる
+fn close_dialog(app: &mut Application) {
+    app.app_state.ui_state.dialog = None;
+}
+
+/// スクリーン遷移
+fn navigate_to(screen: Screen, app: &mut Application) {
+    app.app_state.ui_state.current_screen = screen;
+}
+
+/// コマンドパレットを開く
+fn open_command_palette(app: &mut Application) {
+    let state = CommandDialogState {};
+    app.app_state.ui_state.dialog = Some(Dialog::CommandPalette(state));
+}
+
+/// Branch作成ダイアログを開く
+fn open_branch_create_dialog(app: &mut Application) {
+    let state = BranchDialogState {};
+    app.app_state.ui_state.dialog = Some(Dialog::BranchCreate(state));
+}
+
+/// Commitダイアログを開く
+fn open_commit_dialog(app: &mut Application) {
+    let state = CommitDialogState {};
+    app.app_state.ui_state.dialog = Some(Dialog::Commit(state));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::service::GitService;
+    use std::{path::PathBuf, sync::mpsc};
+
+    fn create_test_app() -> Application {
+        let (sender, receiver) = mpsc::channel();
+        Application {
+            app_state: Default::default(),
+            git_service: GitService::init(PathBuf::from(".")),
+            sender,
+            receiver,
+        }
+    }
+
+    #[test]
+    fn test_update_navigate_to() {
+        let mut app = create_test_app();
+        assert_eq!(app.app_state.ui_state.current_screen, Screen::Log);
+
+        let _ = update(Message::NavigateTo(Screen::Branch), &mut app);
+        assert_eq!(app.app_state.ui_state.current_screen, Screen::Branch);
+
+        let _ = update(Message::NavigateTo(Screen::File), &mut app);
+        assert_eq!(app.app_state.ui_state.current_screen, Screen::File);
+    }
+
+    #[test]
+    fn test_update_dialog_open_close() {
+        let mut app = create_test_app();
+        assert!(app.app_state.ui_state.dialog.is_none());
+
+        let _ = update(Message::OpenCommandPalette, &mut app);
+        assert!(matches!(
+            app.app_state.ui_state.dialog,
+            Some(Dialog::CommandPalette(_))
+        ));
+
+        let _ = update(Message::CloseDialog, &mut app);
+        assert!(app.app_state.ui_state.dialog.is_none());
+
+        let _ = update(Message::OpenBranchCreateDialog, &mut app);
+        assert!(matches!(
+            app.app_state.ui_state.dialog,
+            Some(Dialog::BranchCreate(_))
+        ));
+
+        let _ = update(Message::CloseDialog, &mut app);
+        assert!(app.app_state.ui_state.dialog.is_none());
+    }
+
+    #[test]
+    fn test_update_quit() {
+        let mut app = create_test_app();
+        assert!(!app.app_state.is_quit);
+
+        let _ = update(Message::Quit, &mut app);
+        assert!(app.app_state.is_quit);
+    }
+
+    #[test]
+    fn test_update_git_finished_and_failed() {
+        let mut app = create_test_app();
+        app.app_state.ui_state.dialog = Some(Dialog::Progress(ProgressDialogState {
+            text: "Loading".to_string(),
+        }));
+
+        let new_repo_state = RepositoryState::default();
+        let _ = update(Message::GitFinished(new_repo_state), &mut app);
+        assert!(app.app_state.ui_state.dialog.is_none());
+        assert_eq!(app.app_state.ui_state.operation_log.len(), 1);
+        assert_eq!(
+            app.app_state.ui_state.operation_log[0].kind(),
+            OperationLogKind::Normal
+        );
+
+        app.app_state.ui_state.dialog = Some(Dialog::Progress(ProgressDialogState {
+            text: "Loading".to_string(),
+        }));
+        let _ = update(
+            Message::GitFailed(color_eyre::eyre::eyre!("Failed")),
+            &mut app,
+        );
+        assert!(app.app_state.ui_state.dialog.is_none());
+        assert_eq!(app.app_state.ui_state.operation_log.len(), 2);
+        assert_eq!(
+            app.app_state.ui_state.operation_log[1].kind(),
+            OperationLogKind::Error
+        );
+    }
+}

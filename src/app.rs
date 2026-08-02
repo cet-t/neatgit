@@ -1,40 +1,41 @@
-// Appはアプリケーション全体のステータスを担当する
+// AppStateはアプリケーション全体のステータスを担当する
 
-use color_eyre::eyre::Result;
+use std::sync::mpsc;
 
-use crate::git::model::GitService;
+use crate::{
+    git::{model::RepositoryState, service::GitService},
+    message::Message,
+    ui::model::UiState,
+};
 
+// Config
 #[derive(Debug)]
-pub struct App {
-    pub is_quit: bool,
-    pub screen: Screen,
-    pub mode: Mode,
-    pub input_command: String,
-    pub git_service: GitService,
+pub struct Config {
+    pub editor: String,
+    pub polling_interval: u64,
 }
 
-impl App {
-    pub fn new() -> Result<Self> {
-        let git_service = GitService::init()?;
-        Ok(App {
-            is_quit: false,
-            screen: Screen::Log,
-            mode: Mode::Normal,
-            input_command: String::new(),
-            git_service,
-        })
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            editor: "vi".to_string(),
+            polling_interval: 260,
+        }
     }
 }
 
-#[derive(Debug)]
-pub enum Screen {
-    File,
-    Log,
-    Branch,
+#[derive(Debug, Default)]
+pub struct AppState {
+    pub repo_state: RepositoryState,
+    pub ui_state: UiState,
+    pub is_quit: bool,
+    pub config: Config,
 }
 
 #[derive(Debug)]
-pub enum Mode {
-    Normal,
-    Command,
+pub struct Application {
+    pub app_state: AppState,
+    pub git_service: GitService,
+    pub sender: mpsc::Sender<Message>,
+    pub receiver: mpsc::Receiver<Message>,
 }

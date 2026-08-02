@@ -1,0 +1,98 @@
+//! 各UIが発信するメッセージを定義するモジュール
+
+use color_eyre::eyre::Error;
+use crossterm::event::Event;
+
+use crate::{git::model::RepositoryState, ui::model::Screen};
+
+/// UIコンポーネントやイベントハンドラから発信されるメッセージ
+#[derive(Debug)]
+pub enum Message {
+    // ──────────────────────────────
+    // アプリケーション制御
+    // ──────────────────────────────
+    /// アプリケーションを終了する
+    Quit,
+    /// ターミナルからのイベント通知
+    TerminalEvent(Event),
+    /// 何もしない
+    None,
+
+    // ──────────────────────────────
+    // 画面ナビゲーション
+    // ──────────────────────────────
+    /// 指定した画面へ移動する
+    NavigateTo(Screen),
+
+    // ──────────────────────────────
+    // リスト・フォーカス操作
+    // ──────────────────────────────
+    /// リストの選択を1つ下へ移動する
+    SelectNext,
+    /// リストの選択を1つ上へ移動する
+    SelectPrev,
+    /// フォーカスを左ペインへ移す
+    FocusLeft,
+    /// フォーカスを右ペインへ移す
+    FocusRight,
+    /// スクロールを1行下へ
+    ScrollDown,
+    /// スクロールを1行上へ
+    ScrollUp,
+
+    // ──────────────────────────────
+    // ダイアログ
+    // ──────────────────────────────
+    /// コマンドパレットを開く
+    OpenCommandPalette,
+    /// コミットダイアログを開く
+    OpenCommitDialog,
+    /// ブランチ作成ダイアログを開く
+    OpenBranchCreateDialog,
+    /// 現在のダイアログを閉じる
+    CloseDialog,
+    /// コマンド入力を受けつける
+    InputCommand(String),
+    /// ブランチ名入力を受けつける
+    InputBranchName(String),
+    /// コミットコメント入力を受けつける
+    InputCommitComment(String),
+
+    // ──────────────────────────────
+    // Git 操作
+    // ──────────────────────────────
+    /// `git fetch` を実行する
+    Fetch,
+    /// `git pull` を実行する
+    Pull,
+    /// `git push` を実行する
+    Push,
+    /// 選択中のブランチを現在のブランチへマージする
+    Merge,
+    /// ステージされた変更をコミットする（コミットメッセージ付き）
+    Commit(String),
+    /// ファイルをステージ（`git add`）する
+    StageFile,
+    /// ファイルをアンステージ（`git restore --staged`）する
+    UnstageFile,
+    /// 変更を破棄する（`git restore`）
+    DiscardChanges,
+    /// スタッシュを保存する（`git stash save`）
+    StashSave,
+    /// 変更をスタッシュする（`git stash push`）
+    StashPush,
+    /// 選択中のスタッシュを適用する（`git stash pop`）
+    StashPop,
+    /// 選択中のスタッシュを削除する（`git stash drop`）
+    StashDrop,
+    /// 選択中のブランチをチェックアウトする
+    Checkout,
+    /// 選択中のブランチを削除する
+    DeleteBranch,
+    /// リポジトリの状態を再読み込みする
+    Reload,
+    /// Git処理の終了通知
+    GitFinished(RepositoryState),
+    /// Git処理の失敗
+    GitFailed(Error),
+}

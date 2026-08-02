@@ -1,30 +1,57 @@
 pub mod app;
 pub mod event;
 pub mod git;
+pub mod input;
+pub mod message;
 pub mod ui;
 pub mod update;
 
-use color_eyre::Result;
-use crossterm::event::{Event, KeyCode, KeyEvent};
-use ratatui::{DefaultTerminal, crossterm::event::read};
+use std::sync::mpsc;
 
-use crate::app::{App, Mode, Screen};
-use crate::event::EventHandler;
+use color_eyre::Result;
+use ratatui::DefaultTerminal;
+
+use crate::app::{AppState, Application};
+use crate::git::service::{self, GitService};
+use crate::input::event_to_message;
+use crate::message::Message;
 use crate::update::update;
 
 fn main() -> Result<()> {
-    // TODO: gitディレクトリなのか確認
-    let mut ap = App::new()?;
-    let event_handler = EventHandler::new(250);
+    // TODO: オプションにより起動モードを変更できるようにする
+    // TODO: gitのバージョンを確認しバリデーション処理
+    // GitServiceの作成
+    let root_path = service::get_root_path()?;
+    let git_service = GitService::init(root_path);
+    let (sender, receiver) = mpsc::channel::<Message>();
+    let app_state = AppState::default();
+    let app = Application {
+        app_state,
+        git_service,
+        sender,
+        receiver,
+    };
+    let _ = app.sender.send(Message::Reload); // Gitリポジトリの初期化処
+    // イベントポーリングをスタート
+    event::start_event_polling(240, app.sender.clone());
 
-    ratatui::run(|terminal| app(terminal, &mut ap, event_handler))?;
+    //以下、ループ内でメッセージの受信とappの更新を行なう
+    let _ = ratatui::run(|terminal| run_app(terminal, app));
+
     Ok(())
 }
 
-fn app(terminal: &mut DefaultTerminal, app: &mut App, event_handler: EventHandler) -> Result<()> {
-    while !app.is_quit {
-        terminal.draw(|frame| ui::render(frame, app))?;
-        let _ = update(app, &event_handler);
+/// アプリケーションを起動
+fn run_app(terminal: &mut DefaultTerminal, mut app: Application) -> Result<()> {
+    while !app.app_state.is_quit {
+        let _ = terminal.draw(|frame| ui::render(frame, &app));
+        println!("{:?}", app.app_state.ui_state);
+        let message = match app.receiver.recv()? {
+            // TerminalEventはメッセージに変換
+            Message::TerminalEvent(e) => event_to_message(&e, &app.app_state.ui_state),
+            msg => msg,
+        };
+        let _ = update(message, &mut app);
     }
     Ok(())
 }
