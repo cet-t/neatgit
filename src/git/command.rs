@@ -76,4 +76,3 @@ pub fn pull(path: &PathBuf) -> Result<()> {
         .output()?;
     Ok(())
 }
-

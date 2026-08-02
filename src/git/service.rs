@@ -54,4 +54,3 @@ impl GitService {
 pub fn get_root_path() -> Result<PathBuf> {
     command::root_path()
 }
-

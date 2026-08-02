@@ -3,7 +3,9 @@ use crossterm::event::{Event, KeyCode, KeyEvent};
 
 use crate::{
     message::Message,
-    ui::model::{Dialog, Screen, UiState},
+    ui::model::{
+        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Screen, UiState,
+    },
 };
 
 /// 各画面ごとのEventをMessageに変換
@@ -20,30 +22,36 @@ pub fn event_to_message(event: &Event, ui: &UiState) -> Message {
 /// キーイベントの設定
 fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
     if let Some(dialog) = &ui.dialog {
-
-        // ダイアログ共通のイベント
+        // ダイアログ共通のイベント (Escキーなど)
         if let Some(msg) = handle_dialog_common_event(event) {
             return msg;
         }
 
-        // ダイアログのキーバインド
-        let msg = match dialog {
-            Dialog::Commit(_) => handle_commit_dialog_event(event, &dialog),
-            _ => Message::None,
-        };
-        return msg;
+        // Loading (Progress) ダイアログ実行中は終了・ダイアログキャンセルの操作以外を抑止
+        if matches!(dialog, Dialog::Progress(_)) {
+            return Message::None;
+        }
+
+        // 各ダイアログ固有のキーバインド
+        match dialog {
+            Dialog::CommandPalette(state) => handle_command_palette_event(event, state),
+            Dialog::Commit(state) => handle_commit_dialog_event(event, state),
+            Dialog::BranchCreate(state) => handle_branch_create_dialog_event(event, state),
+            Dialog::Progress(_) => Message::None,
+        }
     } else {
-        // グローバルキーバインド
+        // グローバルキーバインド (q, 1~4, ?, :, F, L, P, S)
         if let Some(msg) = handle_global_evnet(event) {
             return msg;
-        } 
+        }
 
         // 各スクリーンのキーバインド
-        let msg = match &ui.current_screen {
-            Screen::Log => handle_log_screen_event(event, &Screen::Log),
-            _ => Message::None,
-        };
-        return msg;
+        match &ui.current_screen {
+            Screen::Log => handle_log_screen_event(event, &ui.log_screen_state),
+            Screen::File => handle_file_screen_event(event, &ui.file_screen_state),
+            Screen::Branch => handle_branch_screen_event(event, &ui.branch_screen_state),
+            Screen::Stash => handle_stash_screen_event(event, &ui.stash_screen_state),
+        }
     }
 }
 
@@ -56,6 +64,7 @@ fn handle_global_evnet(event: &KeyEvent) -> Option<Message> {
         KeyCode::Char('P') => Some(Message::Push),
         KeyCode::Char('L') => Some(Message::Pull),
         KeyCode::Char('S') => Some(Message::StashSave),
+        KeyCode::Char('?') => Some(Message::OpenCommandPalette), // ヘルプ/コマンドパレット
         KeyCode::Char('1') => Some(Message::NavigateTo(Screen::Log)),
         KeyCode::Char('2') => Some(Message::NavigateTo(Screen::File)),
         KeyCode::Char('3') => Some(Message::NavigateTo(Screen::Branch)),
@@ -73,41 +82,107 @@ fn handle_dialog_common_event(event: &KeyEvent) -> Option<Message> {
 }
 
 /// コマンドパレットのキーバインドを定義
-fn handle_command_palette_event(event: &KeyEvent, dialog: &Dialog) -> Message {
-    todo!()
-}
-
-/// Progress Dialogのキーバインドを定義
-fn handle_progress_dialog_event(event: &KeyEvent, dialog: &Dialog) -> Message {
-    todo!()
+fn handle_command_palette_event(_event: &KeyEvent, _dialog: &CommandDialogState) -> Message {
+    Message::None
 }
 
 /// Commit Dialogのキーバインドを定義
-fn handle_commit_dialog_event(event: &KeyEvent, dialog: &Dialog) -> Message {
-    todo!()
+fn handle_commit_dialog_event(_event: &KeyEvent, _dialog: &CommitDialogState) -> Message {
+    Message::None
 }
 
 /// Branch Create Dialogのキーバインドを定義
-fn handle_branch_create_dialog_event(event: &KeyEvent, dialog: &Dialog) -> Message {
-    todo!()
+fn handle_branch_create_dialog_event(_event: &KeyEvent, _dialog: &BranchDialogState) -> Message {
+    Message::None
 }
 
 /// ログスクリーンイベントの操作
-fn handle_log_screen_event(event: &KeyEvent, screen: &Screen) -> Message {
-    todo!()
+fn handle_log_screen_event(
+    _event: &KeyEvent,
+    _state: &crate::ui::model::LogScreenState,
+) -> Message {
+    Message::None
 }
 
 /// ブランチスクリーンの操作
-fn handle_branch_screen_event(event: &KeyEvent, screen: &Screen) -> Message {
-    todo!()
+fn handle_branch_screen_event(
+    _event: &KeyEvent,
+    _state: &crate::ui::model::BranchScreenState,
+) -> Message {
+    Message::None
 }
 
 /// スタッシュスクリーンの操作
-fn handle_stash_screen_event(event: &KeyEvent, screen: &Screen) -> Message {
-    todo!()
+fn handle_stash_screen_event(
+    _event: &KeyEvent,
+    _state: &crate::ui::model::StashScreenState,
+) -> Message {
+    Message::None
 }
 
-/// ファイルクリーンの操作
-fn handle_file_screen_event(event: &KeyEvent, screen: &Screen) -> Message {
-    todo!()
+/// ファイルスクリーンの操作
+fn handle_file_screen_event(
+    _event: &KeyEvent,
+    _state: &crate::ui::model::FileScreenState,
+) -> Message {
+    Message::None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::{KeyEventKind, KeyEventState, KeyModifiers};
+
+    fn make_key_event(code: KeyCode) -> Event {
+        Event::Key(KeyEvent {
+            code,
+            modifiers: KeyModifiers::empty(),
+            kind: KeyEventKind::Press,
+            state: KeyEventState::empty(),
+        })
+    }
+
+    #[test]
+    fn test_event_to_message_global_keys() {
+        let ui = UiState::default();
+
+        let event_q = make_key_event(KeyCode::Char('q'));
+        assert!(matches!(event_to_message(&event_q, &ui), Message::Quit));
+
+        let event_1 = make_key_event(KeyCode::Char('1'));
+        assert!(matches!(
+            event_to_message(&event_1, &ui),
+            Message::NavigateTo(Screen::Log)
+        ));
+
+        let event_2 = make_key_event(KeyCode::Char('2'));
+        assert!(matches!(
+            event_to_message(&event_2, &ui),
+            Message::NavigateTo(Screen::File)
+        ));
+    }
+
+    #[test]
+    fn test_event_to_message_dialog_and_progress_lock() {
+        let mut ui = UiState::default();
+
+        // コマンドパレットダイアログ中
+        ui.dialog = Some(Dialog::CommandPalette(Default::default()));
+        let event_esc = make_key_event(KeyCode::Esc);
+        assert!(matches!(
+            event_to_message(&event_esc, &ui),
+            Message::CloseDialog
+        ));
+
+        // Progress (Loading) ダイアログ中: Esc以外のキーは Message::None に抑止されること
+        ui.dialog = Some(Dialog::Progress(Default::default()));
+        let event_1 = make_key_event(KeyCode::Char('1'));
+        assert!(matches!(event_to_message(&event_1, &ui), Message::None));
+
+        // EscキーはProgress中でもダイアログキャンセル（CloseDialog）できること
+        assert!(matches!(
+            event_to_message(&event_esc, &ui),
+            Message::CloseDialog
+        ));
+    }
 }

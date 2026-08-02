@@ -12,7 +12,10 @@ use crate::{
     app::Application,
     git::{model::RepositoryState, runner},
     message::Message,
-    ui::model::{BranchDialogState, CommandDialogState, Dialog, ProgressDialogState, Screen},
+    ui::model::{
+        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, OperationLogKind,
+        ProgressDialogState, Screen,
+    },
 };
 
 /// Messageを受けてAppState更新とGitコマンドの実行をする処理
@@ -22,9 +25,10 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::Reload => reload(app),
         Message::Fetch => fetch(app),
         Message::GitFinished(state) => finish_git(state, app),
+        Message::GitFailed(err) => fail_git(err, app),
         Message::CloseDialog => close_dialog(app),
         Message::NavigateTo(screen) => navigate_to(screen, app),
-        Message::OpenCommandPalette => open_command_pallet(app),
+        Message::OpenCommandPalette => open_command_palette(app),
         Message::OpenBranchCreateDialog => open_branch_create_dialog(app),
         Message::OpenCommitDialog => open_commit_dialog(app),
         _ => {}
@@ -37,16 +41,28 @@ fn quit(app: &mut Application) {
     app.app_state.is_quit = true;
 }
 
-/// Git処理の終了処理
+/// Git処理の正常完了
 fn finish_git(state: RepositoryState, app: &mut Application) {
     app.app_state.repo_state = state;
     app.app_state.ui_state.dialog = None;
+    app.app_state.ui_state.add_log(
+        "Git command executed successfully",
+        OperationLogKind::Normal,
+    );
+}
+
+/// Git処理の失敗
+fn fail_git(err: color_eyre::eyre::Error, app: &mut Application) {
+    app.app_state.ui_state.dialog = None;
+    app.app_state
+        .ui_state
+        .add_log(format!("Git error: {}", err), OperationLogKind::Error);
 }
 
 /// AppStateのリロード処理
 fn reload(app: &mut Application) {
     let state = ProgressDialogState {
-        text: "Reload Git Status".to_string(),
+        text: "Reloading Git Status...".to_string(),
     };
     app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
     runner::exec_refresh_repository_state(app.git_service.clone(), app.sender.clone());
@@ -55,7 +71,7 @@ fn reload(app: &mut Application) {
 /// Git fetch処理
 fn fetch(app: &mut Application) {
     let state = ProgressDialogState {
-        text: "Fetch...".to_string(),
+        text: "Fetching...".to_string(),
     };
     app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
     runner::exec_fetch(app.git_service.clone(), app.sender.clone());
@@ -72,7 +88,7 @@ fn navigate_to(screen: Screen, app: &mut Application) {
 }
 
 /// コマンドパレットを開く
-fn open_command_pallet(app: &mut Application) {
+fn open_command_palette(app: &mut Application) {
     let state = CommandDialogState {};
     app.app_state.ui_state.dialog = Some(Dialog::CommandPalette(state));
 }
@@ -85,6 +101,99 @@ fn open_branch_create_dialog(app: &mut Application) {
 
 /// Commitダイアログを開く
 fn open_commit_dialog(app: &mut Application) {
-    let state = BranchDialogState {};
-    app.app_state.ui_state.dialog = Some(Dialog::BranchCreate(state));
+    let state = CommitDialogState {};
+    app.app_state.ui_state.dialog = Some(Dialog::Commit(state));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::service::GitService;
+    use std::{path::PathBuf, sync::mpsc};
+
+    fn create_test_app() -> Application {
+        let (sender, receiver) = mpsc::channel();
+        Application {
+            app_state: Default::default(),
+            git_service: GitService::init(PathBuf::from(".")),
+            sender,
+            receiver,
+        }
+    }
+
+    #[test]
+    fn test_update_navigate_to() {
+        let mut app = create_test_app();
+        assert_eq!(app.app_state.ui_state.current_screen, Screen::Log);
+
+        let _ = update(Message::NavigateTo(Screen::Branch), &mut app);
+        assert_eq!(app.app_state.ui_state.current_screen, Screen::Branch);
+
+        let _ = update(Message::NavigateTo(Screen::File), &mut app);
+        assert_eq!(app.app_state.ui_state.current_screen, Screen::File);
+    }
+
+    #[test]
+    fn test_update_dialog_open_close() {
+        let mut app = create_test_app();
+        assert!(app.app_state.ui_state.dialog.is_none());
+
+        let _ = update(Message::OpenCommandPalette, &mut app);
+        assert!(matches!(
+            app.app_state.ui_state.dialog,
+            Some(Dialog::CommandPalette(_))
+        ));
+
+        let _ = update(Message::CloseDialog, &mut app);
+        assert!(app.app_state.ui_state.dialog.is_none());
+
+        let _ = update(Message::OpenBranchCreateDialog, &mut app);
+        assert!(matches!(
+            app.app_state.ui_state.dialog,
+            Some(Dialog::BranchCreate(_))
+        ));
+
+        let _ = update(Message::CloseDialog, &mut app);
+        assert!(app.app_state.ui_state.dialog.is_none());
+    }
+
+    #[test]
+    fn test_update_quit() {
+        let mut app = create_test_app();
+        assert!(!app.app_state.is_quit);
+
+        let _ = update(Message::Quit, &mut app);
+        assert!(app.app_state.is_quit);
+    }
+
+    #[test]
+    fn test_update_git_finished_and_failed() {
+        let mut app = create_test_app();
+        app.app_state.ui_state.dialog = Some(Dialog::Progress(ProgressDialogState {
+            text: "Loading".to_string(),
+        }));
+
+        let new_repo_state = RepositoryState::default();
+        let _ = update(Message::GitFinished(new_repo_state), &mut app);
+        assert!(app.app_state.ui_state.dialog.is_none());
+        assert_eq!(app.app_state.ui_state.operation_log.len(), 1);
+        assert_eq!(
+            app.app_state.ui_state.operation_log[0].kind(),
+            OperationLogKind::Normal
+        );
+
+        app.app_state.ui_state.dialog = Some(Dialog::Progress(ProgressDialogState {
+            text: "Loading".to_string(),
+        }));
+        let _ = update(
+            Message::GitFailed(color_eyre::eyre::eyre!("Failed")),
+            &mut app,
+        );
+        assert!(app.app_state.ui_state.dialog.is_none());
+        assert_eq!(app.app_state.ui_state.operation_log.len(), 2);
+        assert_eq!(
+            app.app_state.ui_state.operation_log[1].kind(),
+            OperationLogKind::Error
+        );
+    }
 }
