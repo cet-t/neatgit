@@ -1,5 +1,5 @@
 //! ユーザーからのインプットに関するモジュール
-use crossterm::event::{Event, KeyCode, KeyEvent};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
 
 use crate::{
     message::Message,
@@ -14,8 +14,9 @@ pub fn event_to_message(event: &Event, ui: &UiState) -> Message {
     // ダイアログありの場合、グローバルキーはESCのみ
     // スクリーン状態ではグローバルは1~4, q, P, L, F, :
     match event {
-        Event::Key(e) => handle_key_event(e, ui),
-        _ => unimplemented!(),
+        Event::Key(e) if e.kind == KeyEventKind::Press => handle_key_event(e, ui),
+        Event::Resize(w, h) => Message::Resize(*w, *h),
+        _ => Message::None,
     }
 }
 
