@@ -15,6 +15,7 @@ pub fn event_to_message(event: &Event, ui: &UiState) -> Message {
     // スクリーン状態ではグローバルは1~4, q, P, L, F, :
     match event {
         Event::Key(e) if e.kind == KeyEventKind::Press => handle_key_event(e, ui),
+        Event::Resize(w, h) => Message::Resize(*w, *h),
         _ => Message::None,
     }
 }

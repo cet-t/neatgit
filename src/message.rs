@@ -19,6 +19,8 @@ pub enum Message {
     None,
     /// エラー アプリケーションのエラーでありGitの失敗には使用しない
     Error(Error),
+    /// リサイズ
+    Resize(u16, u16), // width x height
 
     // ──────────────────────────────
     // 画面ナビゲーション
