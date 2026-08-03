@@ -17,6 +17,8 @@ pub enum Message {
     TerminalEvent(Event),
     /// 何もしない
     None,
+    /// エラー アプリケーションのエラーでありGitの失敗には使用しない
+    Error(Error),
 
     // ──────────────────────────────
     // 画面ナビゲーション
