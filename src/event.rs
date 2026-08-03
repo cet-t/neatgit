@@ -23,14 +23,19 @@ pub fn start_event_polling(tick_rate: u64, sender: Sender<Message>) {
             match event::poll(timeout) {
                 Ok(result) => {
                     if result {
-                        let _ = match event::read() {
-                            Ok(event) => sender.send(Message::TerminalEvent(event)),
-                            Err(e) => sender.send(Message::Error(e.into())),
+                        let msg = match event::read() {
+                            Ok(event) => Message::TerminalEvent(event),
+                            Err(e) => Message::Error(e.into()),
                         };
+                        if sender.send(msg).is_err() {
+                            break;
+                        }
                     };
                 }
                 Err(e) => {
-                    let _ = sender.send(Message::Error(e.into()));
+                    if sender.send(Message::Error(e.into())).is_err() {
+                        break;
+                    }
                 }
             };
         }
