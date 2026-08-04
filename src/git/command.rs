@@ -1,52 +1,60 @@
-// Gitコマンドを実行する
+//! アプリケーションから外部のコマンドを実行するためのモジュール
 
-use std::{path::PathBuf, process::Command};
+use std::{
+    path::PathBuf,
+    process::{Command, Output},
+};
 
-use color_eyre::eyre::Result;
+use color_eyre::eyre::{Ok, Result, bail};
 
-fn execute(path: &PathBuf, command: &str, args: &[&str]) -> Result<String> {
+/// コマンド実行用の抽象関数
+fn execute_output(path: &PathBuf, command: &str, args: &[&str]) -> Result<Output> {
     let output = Command::new(command)
         .current_dir(path)
         .args(args)
         .output()?;
-    Ok(String::from_utf8(output.stdout)?)
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("{}", stderr.trim());
+    }
+
+    Ok(output)
 }
 
+/// String戻り値とするコマンド実行関数
+fn execute_string(path: &PathBuf, command: &str, args: &[&str]) -> Result<String> {
+    let output = execute_output(path, command, args)?;
+    Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+}
+
+/// Status取得
 pub fn status(path: &PathBuf) -> Result<String> {
-    execute(path, "git", &["status", "--porcelain"])
-    // let output = Command::new("git")
-    //     .current_dir(path)
-    //     .args(["status", "--porcelain"])
-    //     .output()?;
-    // Ok(String::from_utf8(output.stdout)?)
+    execute_string(path, "git", &["status", "--porcelain"])
 }
 
+/// Log取得
 pub fn log(path: &PathBuf) -> Result<String> {
-    let output = Command::new("git")
-        .current_dir(path)
-        .args(["log", "--pretty=format:%H|%P|%an|%ad|%s"])
-        .output()?;
-    Ok(String::from_utf8(output.stdout)?)
+    execute_string(path, "git", &["log", "--pretty=format:%H|%P|%an|%ad|%s"])
 }
 
+/// Branch取得
 pub fn branch(path: &PathBuf) -> Result<String> {
-    let output = Command::new("git")
-        .current_dir(path)
-        .args(["branch", "--format=%(HEAD)%09%(refname:short)"])
-        .output()?;
-    Ok(String::from_utf8(output.stdout)?)
+    execute_string(
+        path,
+        "git",
+        &["branch", "--format=%(HEAD)%09%(refname:short)"],
+    )
 }
 
 /// fetchの実行
 pub fn fetch(path: &PathBuf) -> Result<()> {
-    let _ = Command::new("git")
-        .current_dir(path)
-        .args(["fetch"])
-        .output()?;
+    execute_output(path, "git", &["fetch"])?;
     Ok(())
 }
 
-// Gitのrootを取得
+/// Gitのrootを取得
+/// この関数はgit root dirが不明なためpathを指定しない
 pub fn root_path() -> Result<PathBuf> {
     let output = Command::new("git")
         .args(["rev-parse", "--show-toplevel"])
@@ -54,25 +62,18 @@ pub fn root_path() -> Result<PathBuf> {
     Ok(PathBuf::from(String::from_utf8(output.stdout)?.trim()))
 }
 
-// stash listを取得
-pub fn stash_list() -> Result<String> {
-    let output = Command::new("git")
-        .args(["stash", "list", "--format=%gd|%H|%gs"])
-        .output()?;
-    Ok(String::from_utf8(output.stdout)?)
+/// stash listを取得
+pub fn stash_list(path: &PathBuf) -> Result<String> {
+    execute_string(path, "git", &["stash", "list", "--format=%gd|%H|%gs"])
 }
 
 /// HEADを取得
-pub fn get_head() -> Result<String> {
-    let output = Command::new("git").args(["rev-parse", "HEAD"]).output()?;
-    Ok(String::from_utf8(output.stdout)?)
+pub fn get_head(path: &PathBuf) -> Result<String> {
+    execute_string(path, "git", &["rev-parse", "HEAD"])
 }
 
 /// Git pull コマンド
 pub fn pull(path: &PathBuf) -> Result<()> {
-    let _ = Command::new("git")
-        .current_dir(path)
-        .args(["pull"])
-        .output()?;
+    execute_output(path, "git", &["pull"])?;
     Ok(())
 }
