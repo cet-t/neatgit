@@ -30,7 +30,7 @@ fn execute_string(path: &PathBuf, command: &str, args: &[&str]) -> Result<String
 
 /// Status取得
 pub fn status(path: &PathBuf) -> Result<String> {
-    execute_string(path, "git", &["status", "--porcelain"])
+    execute_string(path, "git", &["status", "--porcelain=v2"])
 }
 
 /// Log取得
