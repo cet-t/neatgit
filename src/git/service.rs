@@ -28,8 +28,8 @@ impl GitService {
             branches: parse_branch(command::branch(&self.root_path)?),
             commits: parse_log(command::log(&self.root_path)?),
             files: parse_file(command::status(&self.root_path)?),
-            head: command::get_head()?,
-            stashes: parse_stash(command::stash_list()?),
+            head: command::get_head(&self.root_path)?,
+            stashes: parse_stash(command::stash_list(&self.root_path)?),
         })
     }
     // Gitで使える機能は以下に追加する
