@@ -61,20 +61,24 @@ fn fail_git(err: color_eyre::eyre::Error, app: &mut Application) {
 
 /// AppStateのリロード処理
 fn reload(app: &mut Application) {
-    let state = ProgressDialogState {
-        text: "Reloading Git Status...".to_string(),
-    };
-    app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
-    runner::exec_refresh_repository_state(app.git_service.clone(), app.sender.clone());
+    if let Some(Dialog::Progress(_)) = app.app_state.ui_state.dialog {
+        let state = ProgressDialogState {
+            text: "Reloading Git Status...".to_string(),
+        };
+        app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
+        runner::exec_refresh_repository_state(app.git_service.clone(), app.sender.clone());
+    }
 }
 
 /// Git fetch処理
 fn fetch(app: &mut Application) {
-    let state = ProgressDialogState {
-        text: "Fetching...".to_string(),
-    };
-    app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
-    runner::exec_fetch(app.git_service.clone(), app.sender.clone());
+    if let Some(Dialog::Progress(_)) = app.app_state.ui_state.dialog {
+        let state = ProgressDialogState {
+            text: "Fetching...".to_string(),
+        };
+        app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
+        runner::exec_fetch(app.git_service.clone(), app.sender.clone());
+    }
 }
 
 /// ダイアログを閉じる
