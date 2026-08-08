@@ -1,10 +1,50 @@
-use ratatui::Frame;
+//! UIの描画処理を行なうモジュール
 
-use crate::app::Application;
+use ratatui::{
+    Frame,
+    layout::{Constraint, Layout},
+};
 
+use crate::{app::Application, ui::model::Screen};
+
+pub mod branch;
+pub mod dialog;
+pub mod file;
+pub mod footer;
+pub mod header;
+pub mod history;
+pub mod log;
 pub mod model;
+pub mod stash;
+pub mod state;
 
 /// 描画処理を行なう
-pub fn render(frame: &mut Frame, _app: &Application) {
-    frame.render_widget("Hello!", frame.area());
+pub fn render(frame: &mut Frame, app: &Application) {
+    // layout setting
+    let [header, body, sub, footer] = Layout::vertical([
+        Constraint::Length(3),
+        Constraint::Min(1),
+        Constraint::Length(6),
+        Constraint::Length(1),
+    ])
+    .areas(frame.area());
+
+    let [sub_left, sub_right] =
+        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(sub);
+
+    // rendering
+    match app.app_state.ui_state.current_screen {
+        Screen::Log => log::render(frame, app, body),
+        Screen::File => file::render(frame, app, body),
+        Screen::Branch => branch::render(frame, app, body),
+        Screen::Stash => stash::render(frame, app, body),
+    }
+
+    header::render(frame, app, header);
+    footer::render(frame, app, footer);
+    state::render(frame, app, sub_left);
+    history::render(frame, app, sub_right);
+
+    dialog::progress::render(frame, app, frame.area());
+    dialog::command_pad::render(frame, app, frame.area());
 }
