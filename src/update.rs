@@ -61,7 +61,7 @@ fn fail_git(err: color_eyre::eyre::Error, app: &mut Application) {
 
 /// AppStateのリロード処理
 fn reload(app: &mut Application) {
-    if let Some(Dialog::Progress(_)) = app.app_state.ui_state.dialog {
+    if !matches!(app.app_state.ui_state.dialog, Some(Dialog::Progress(_))) {
         let state = ProgressDialogState {
             text: "Reloading Git Status...".to_string(),
         };
@@ -72,7 +72,7 @@ fn reload(app: &mut Application) {
 
 /// Git fetch処理
 fn fetch(app: &mut Application) {
-    if let Some(Dialog::Progress(_)) = app.app_state.ui_state.dialog {
+    if !matches!(app.app_state.ui_state.dialog, Some(Dialog::Progress(_))) {
         let state = ProgressDialogState {
             text: "Fetching...".to_string(),
         };
