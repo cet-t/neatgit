@@ -16,7 +16,7 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
                 .title(" Navigation")
                 .border_type(BorderType::Rounded),
         )
-        .highlight_style(Style::new().dark_gray().on_light_green())
+        .highlight_style(Style::new().black().on_light_cyan())
         .select(match app.app_state.ui_state.current_screen {
             Screen::Log => 0,
             Screen::File => 1,

@@ -3,6 +3,7 @@
 use ratatui::{
     Frame,
     layout::{Constraint, Layout},
+    widgets::Clear,
 };
 
 use crate::{app::Application, ui::model::Screen};
@@ -32,7 +33,12 @@ pub fn render(frame: &mut Frame, app: &Application) {
     let [sub_left, sub_right] =
         Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(sub);
 
+    frame.render_widget(Clear, frame.area());
     // rendering
+    // TODO: Neovim terminalでwide characterを含む画面から
+    // 別画面へ遷移すると枠線が崩れる。
+    // terminal.clear()で回避できるが、描画性能が低下するため暫定対応。
+    // 根本原因を調査する。
     match app.app_state.ui_state.current_screen {
         Screen::Log => log::render(frame, app, body),
         Screen::File => file::render(frame, app, body),

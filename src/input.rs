@@ -98,11 +98,14 @@ fn handle_branch_create_dialog_event(_event: &KeyEvent, _dialog: &BranchDialogSt
 }
 
 /// ログスクリーンイベントの操作
-fn handle_log_screen_event(
-    _event: &KeyEvent,
-    _state: &crate::ui::model::LogScreenState,
-) -> Message {
-    Message::None
+fn handle_log_screen_event(event: &KeyEvent, _state: &crate::ui::model::LogScreenState) -> Message {
+    match event.code {
+        KeyCode::Down => Message::SelectNext,
+        KeyCode::Char('j') => Message::SelectNext,
+        KeyCode::Up => Message::SelectPrev,
+        KeyCode::Char('k') => Message::SelectPrev,
+        _ => Message::None,
+    }
 }
 
 /// ブランチスクリーンの操作
