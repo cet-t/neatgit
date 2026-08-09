@@ -13,7 +13,7 @@ use crate::{
     git::{model::RepositoryState, runner},
     message::Message,
     ui::model::{
-        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, OperationLogKind,
+        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Focus, OperationLogKind,
         ProgressDialogState, Screen,
     },
 };
@@ -31,6 +31,8 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::OpenCommandPalette => open_command_palette(app),
         Message::OpenBranchCreateDialog => open_branch_create_dialog(app),
         Message::OpenCommitDialog => open_commit_dialog(app),
+        Message::SelectNext => select_next(app),
+        Message::SelectPrev => select_prev(app),
         _ => {}
     };
     Ok(())
@@ -61,20 +63,24 @@ fn fail_git(err: color_eyre::eyre::Error, app: &mut Application) {
 
 /// AppStateのリロード処理
 fn reload(app: &mut Application) {
-    let state = ProgressDialogState {
-        text: "Reloading Git Status...".to_string(),
-    };
-    app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
-    runner::exec_refresh_repository_state(app.git_service.clone(), app.sender.clone());
+    if !matches!(app.app_state.ui_state.dialog, Some(Dialog::Progress(_))) {
+        let state = ProgressDialogState {
+            text: "Reloading Git Status...".to_string(),
+        };
+        app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
+        runner::exec_refresh_repository_state(app.git_service.clone(), app.sender.clone());
+    }
 }
 
 /// Git fetch処理
 fn fetch(app: &mut Application) {
-    let state = ProgressDialogState {
-        text: "Fetching...".to_string(),
-    };
-    app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
-    runner::exec_fetch(app.git_service.clone(), app.sender.clone());
+    if !matches!(app.app_state.ui_state.dialog, Some(Dialog::Progress(_))) {
+        let state = ProgressDialogState {
+            text: "Fetching...".to_string(),
+        };
+        app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
+        runner::exec_fetch(app.git_service.clone(), app.sender.clone());
+    }
 }
 
 /// ダイアログを閉じる
@@ -103,6 +109,45 @@ fn open_branch_create_dialog(app: &mut Application) {
 fn open_commit_dialog(app: &mut Application) {
     let state = CommitDialogState {};
     app.app_state.ui_state.dialog = Some(Dialog::Commit(state));
+}
+
+/// 選択カーソルを次へ
+fn select_next(app: &mut Application) {
+    match &app.app_state.ui_state.current_screen {
+        Screen::Log => match app.app_state.ui_state.log_screen_state.focus {
+            Focus::Left => {
+                let item_count = app.app_state.repo_state.commits.len();
+                app.app_state
+                    .ui_state
+                    .log_screen_state
+                    .selection
+                    .select_next(item_count);
+            }
+            Focus::Right => {}
+        },
+        Screen::File => {}
+        Screen::Branch => {}
+        Screen::Stash => {}
+    }
+}
+
+/// 選択カーソルを前へ
+fn select_prev(app: &mut Application) {
+    match &app.app_state.ui_state.current_screen {
+        Screen::Log => match app.app_state.ui_state.log_screen_state.focus {
+            Focus::Left => {
+                app.app_state
+                    .ui_state
+                    .log_screen_state
+                    .selection
+                    .select_prev();
+            }
+            Focus::Right => {}
+        },
+        Screen::File => {}
+        Screen::Branch => {}
+        Screen::Stash => {}
+    }
 }
 
 #[cfg(test)]

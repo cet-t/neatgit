@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crossterm::event::{self, Event, KeyEventKind};
+use crossterm::event;
 
 use crate::message::Message;
 
@@ -20,15 +20,24 @@ pub fn start_event_polling(tick_rate: u64, sender: Sender<Message>) {
             let timeout = tick_rate
                 .checked_sub(last_tick.elapsed())
                 .unwrap_or(tick_rate);
-            if event::poll(timeout).expect("unable to poll for event") {
-                match event::read().expect("unable to read event") {
-                    Event::Key(e) if e.kind == KeyEventKind::Press => {
-                        sender.send(Message::TerminalEvent(Event::Key(e)))
-                    }
-                    _ => unimplemented!(),
+            match event::poll(timeout) {
+                Ok(result) => {
+                    if result {
+                        let msg = match event::read() {
+                            Ok(event) => Message::TerminalEvent(event),
+                            Err(e) => Message::Error(e.into()),
+                        };
+                        if sender.send(msg).is_err() {
+                            break;
+                        }
+                    };
                 }
-                .expect("failed to send terminal event")
-            }
+                Err(e) => {
+                    if sender.send(Message::Error(e.into())).is_err() {
+                        break;
+                    }
+                }
+            };
         }
     });
 }
