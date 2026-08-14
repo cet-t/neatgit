@@ -104,6 +104,7 @@ fn handle_log_screen_event(event: &KeyEvent, _state: &crate::ui::model::LogScree
         KeyCode::Char('j') => Message::SelectNext,
         KeyCode::Up => Message::SelectPrev,
         KeyCode::Char('k') => Message::SelectPrev,
+        KeyCode::Enter => Message::CommitSelected,
         _ => Message::None,
     }
 }

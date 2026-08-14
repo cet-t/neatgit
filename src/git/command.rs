@@ -77,3 +77,12 @@ pub fn pull(path: &PathBuf) -> Result<()> {
     execute_output(path, "git", &["pull"])?;
     Ok(())
 }
+
+/// Git Showを実行し各コミットのHunkを取得
+pub fn show_commit(path: &PathBuf, commit_hash: &str) -> Result<String> {
+    execute_string(
+        path,
+        "git",
+        &["show", "--no-color", "--format=format:''", commit_hash],
+    )
+}
