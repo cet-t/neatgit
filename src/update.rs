@@ -13,8 +13,8 @@ use crate::{
     git::{model::RepositoryState, runner},
     message::Message,
     ui::model::{
-        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Focus, OperationLogKind,
-        ProgressDialogState, Screen,
+        BranchDialogState, CommandDialogState, CommitDetail, CommitDialogState, Dialog, Focus,
+        OperationLogKind, ProgressDialogState, Screen,
     },
 };
 
@@ -33,6 +33,8 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::OpenCommitDialog => open_commit_dialog(app),
         Message::SelectNext => select_next(app),
         Message::SelectPrev => select_prev(app),
+        Message::CommitSelected => select_commit(app),
+        Message::CommitDetailFetched(cd) => set_commit_detail(app, cd),
         _ => {}
     };
     Ok(())
@@ -148,6 +150,31 @@ fn select_prev(app: &mut Application) {
         Screen::Branch => {}
         Screen::Stash => {}
     }
+}
+
+/// コミットを選択する
+fn select_commit(app: &mut Application) {
+    // 選択されているコミットの詳細を取得する
+    app.app_state.ui_state.dialog = Some(Dialog::Progress(ProgressDialogState {
+        text: "Fetching Commit Deteil...".to_string(),
+    }));
+    let index = app
+        .app_state
+        .ui_state
+        .log_screen_state
+        .selection
+        .selected_index;
+    runner::exec_get_commit_hunk(
+        app.git_service.clone(),
+        app.sender.clone(),
+        &app.app_state.repo_state.commits[index].hash,
+    );
+}
+
+/// 取得したコミット詳細をセット
+fn set_commit_detail(app: &mut Application, commit_detail: CommitDetail) {
+    app.app_state.ui_state.log_screen_state.commit_detail = Some(commit_detail);
+    app.app_state.ui_state.dialog = None;
 }
 
 #[cfg(test)]

@@ -23,3 +23,14 @@ pub fn exec_fetch(git: GitService, sender: Sender<Message>) {
         };
     });
 }
+
+/// コミット詳細の取得
+pub fn exec_get_commit_hunk(git: GitService, sender: Sender<Message>, hash: impl Into<String>) {
+    let hash = hash.into();
+    thread::spawn(move || {
+        let _ = match git.load_commit_detail(&hash) {
+            Ok(cd) => sender.send(Message::CommitDetailFetched(cd)),
+            Err(e) => sender.send(Message::GitFailed(e)),
+        };
+    });
+}
