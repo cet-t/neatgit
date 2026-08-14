@@ -54,11 +54,17 @@ pub struct DiffLine {
 
 #[derive(Debug)]
 pub struct Hunk {
+    pub header: HunkHeader,
+    pub lines: Vec<DiffLine>,
+}
+
+#[derive(Debug)]
+pub struct HunkHeader {
     pub old_start: usize,
     pub old_count: usize,
     pub new_start: usize,
     pub new_count: usize,
-    pub lines: Vec<DiffLine>,
+    pub section: Option<String>,
 }
 
 #[derive(Debug)]
@@ -68,8 +74,8 @@ pub struct GitFile {
     pub worktree_status: FileStatus,
 }
 
-// HunkのDiffの種類
-#[derive(Debug)]
+/// HunkのDiffの種類
+#[derive(Debug, PartialEq, Eq)]
 pub enum DiffLineKind {
     Context,
     Add,

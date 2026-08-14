@@ -14,7 +14,7 @@ use crate::{app::Application, git::model::Commit, ui::model::Focus};
 
 pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
     let screen_state = &app.app_state.ui_state.log_screen_state;
-    let [left, right] =
+    let [_left, _right] =
         Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(area);
     let items = create_commit_list(&app.app_state.repo_state.commits);
     let list = List::new(items)
@@ -40,19 +40,19 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
     // リストステート
     let mut list_state = ListState::default();
     list_state.select(Some(screen_state.selection.selected_index));
-    let block_right = Block::bordered().border_type(BorderType::Rounded);
+    let _block_right = Block::bordered().border_type(BorderType::Rounded);
 
     // 描画
-    frame.render_stateful_widget(list, left, &mut list_state);
+    frame.render_stateful_widget(list, area, &mut list_state);
     frame.render_stateful_widget(
         scrollbar,
-        left.inner(Margin {
+        area.inner(Margin {
             vertical: 1,
             horizontal: 0,
         }),
         &mut scrollbar_state,
     );
-    frame.render_widget(block_right, right);
+    // frame.render_widget(block_right, right);
 }
 
 /// CommitsからList表示用のListItemの配列を作成
