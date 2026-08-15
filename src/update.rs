@@ -13,7 +13,7 @@ use crate::{
     git::{model::RepositoryState, runner},
     message::Message,
     ui::model::{
-        BranchDialogState, CommandDialogState, CommitDetail, CommitDialogState, Dialog, Focus,
+        BranchDialogState, CommandDialogState, CommitDetail, CommitDialogState, Dialog, Mode,
         OperationLogKind, ProgressDialogState, Screen,
     },
 };
@@ -35,6 +35,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::SelectPrev => select_prev(app),
         Message::CommitSelected => select_commit(app),
         Message::CommitDetailFetched(cd) => set_commit_detail(app, cd),
+        Message::CommitDetailClosed => close_commit_detail(app),
         _ => {}
     };
     Ok(())
@@ -116,8 +117,8 @@ fn open_commit_dialog(app: &mut Application) {
 /// 選択カーソルを次へ
 fn select_next(app: &mut Application) {
     match &app.app_state.ui_state.current_screen {
-        Screen::Log => match app.app_state.ui_state.log_screen_state.focus {
-            Focus::Left => {
+        Screen::Log => match app.app_state.ui_state.log_screen_state.mode {
+            Mode::List => {
                 let item_count = app.app_state.repo_state.commits.len();
                 app.app_state
                     .ui_state
@@ -125,7 +126,7 @@ fn select_next(app: &mut Application) {
                     .selection
                     .select_next(item_count);
             }
-            Focus::Right => {}
+            _ => {}
         },
         Screen::File => {}
         Screen::Branch => {}
@@ -136,15 +137,15 @@ fn select_next(app: &mut Application) {
 /// 選択カーソルを前へ
 fn select_prev(app: &mut Application) {
     match &app.app_state.ui_state.current_screen {
-        Screen::Log => match app.app_state.ui_state.log_screen_state.focus {
-            Focus::Left => {
+        Screen::Log => match app.app_state.ui_state.log_screen_state.mode {
+            Mode::List => {
                 app.app_state
                     .ui_state
                     .log_screen_state
                     .selection
                     .select_prev();
             }
-            Focus::Right => {}
+            _ => {}
         },
         Screen::File => {}
         Screen::Branch => {}
@@ -173,8 +174,13 @@ fn select_commit(app: &mut Application) {
 
 /// 取得したコミット詳細をセット
 fn set_commit_detail(app: &mut Application, commit_detail: CommitDetail) {
+    app.app_state.ui_state.log_screen_state.mode = Mode::Detail;
     app.app_state.ui_state.log_screen_state.commit_detail = Some(commit_detail);
     app.app_state.ui_state.dialog = None;
+}
+
+fn close_commit_detail(app: &mut Application) {
+    app.app_state.ui_state.log_screen_state.mode = Mode::List
 }
 
 #[cfg(test)]

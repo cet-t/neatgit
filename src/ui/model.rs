@@ -64,7 +64,7 @@ impl ListSelection {
 #[derive(Debug, Default)]
 pub struct LogScreenState {
     pub selection: ListSelection,
-    pub focus: Focus,
+    pub mode: Mode,
     pub detail_scroll: usize,
     pub commit_detail: Option<CommitDetail>,
 }
@@ -73,6 +73,13 @@ pub struct LogScreenState {
 pub struct CommitDetail {
     pub hash: String,
     pub hunks: Vec<Hunk>,
+}
+
+#[derive(Debug, PartialEq, Default)]
+pub enum Mode {
+    #[default]
+    List,
+    Detail,
 }
 
 #[derive(Debug, Default)]
