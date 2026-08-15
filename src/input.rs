@@ -4,7 +4,7 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
 use crate::{
     message::Message,
     ui::model::{
-        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Screen, UiState,
+        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Mode, Screen, UiState,
     },
 };
 
@@ -98,14 +98,20 @@ fn handle_branch_create_dialog_event(_event: &KeyEvent, _dialog: &BranchDialogSt
 }
 
 /// ログスクリーンイベントの操作
-fn handle_log_screen_event(event: &KeyEvent, _state: &crate::ui::model::LogScreenState) -> Message {
-    match event.code {
-        KeyCode::Down => Message::SelectNext,
-        KeyCode::Char('j') => Message::SelectNext,
-        KeyCode::Up => Message::SelectPrev,
-        KeyCode::Char('k') => Message::SelectPrev,
-        KeyCode::Enter => Message::CommitSelected,
-        _ => Message::None,
+fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreenState) -> Message {
+    match state.mode {
+        Mode::List => match event.code {
+            KeyCode::Down => Message::SelectNext,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Up => Message::SelectPrev,
+            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Enter => Message::CommitSelected,
+            _ => Message::None,
+        },
+        Mode::Detail => match event.code {
+            KeyCode::Esc => Message::CommitDetailClosed,
+            _ => Message::None,
+        },
     }
 }
 

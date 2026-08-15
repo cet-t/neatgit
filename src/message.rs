@@ -50,6 +50,8 @@ pub enum Message {
     CommitSelected,
     /// コミットの詳細取得の完了通知
     CommitDetailFetched(CommitDetail),
+    /// コミット詳細ペインを閉じる
+    CommitDetailClosed,
 
     // ──────────────────────────────
     // ダイアログ
