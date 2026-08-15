@@ -1,5 +1,9 @@
-use crate::git::model::{Branch, Commit, FileStatus, GitFile, Stash};
-use std::path::PathBuf;
+use color_eyre::eyre::{OptionExt, Result};
+
+use crate::git::model::{
+    Branch, Commit, DiffLine, DiffLineKind, FileStatus, GitFile, Hunk, HunkHeader, Stash,
+};
+use std::{path::PathBuf, vec};
 
 // git stashの結果からStash配列を生成
 pub fn parse_stash(output: String) -> Vec<Stash> {
@@ -205,10 +209,92 @@ pub fn parse_branch(output: String) -> Vec<Branch> {
     branches
 }
 
+/// git diffの解析を行う
+pub fn parse_diff(output: String) -> Result<Vec<Hunk>> {
+    let mut hunks = vec![];
+    let mut diff_lines: Vec<DiffLine> = vec![];
+    for line in output.lines() {
+        if line.starts_with("@@") {
+            // hunk headerを検出
+            diff_lines = vec![];
+            hunks.push(Hunk {
+                header: parse_hunk_header(line)?,
+                lines: diff_lines,
+            })
+        } else {
+            if hunks.len() > 0 {
+                let index = hunks.len() - 1;
+                match line.as_bytes().first() {
+                    Some(b'+') => {
+                        hunks[index].lines.push(DiffLine {
+                            kind: DiffLineKind::Add,
+                            text: line.to_string(),
+                        });
+                    }
+                    Some(b'-') => {
+                        hunks[index].lines.push(DiffLine {
+                            kind: DiffLineKind::Delete,
+                            text: line.to_string(),
+                        });
+                    }
+                    Some(b' ') => {
+                        hunks[index].lines.push(DiffLine {
+                            kind: DiffLineKind::Context,
+                            text: line.to_string(),
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    Ok(hunks)
+}
+
+/// Hunk Headeの解析
+fn parse_hunk_header(line: &str) -> Result<HunkHeader> {
+    let line = line.strip_prefix("@@ ").ok_or_eyre("invalid hunk header")?;
+
+    let (ranges, section) = line.split_once(" @@").ok_or_eyre("invalid hunk header")?;
+
+    let mut ranges = ranges.split_whitespace();
+
+    let old = ranges.next().ok_or_eyre("invalid hunk header")?;
+    let new = ranges.next().ok_or_eyre("invalid hunk header")?;
+
+    // old: "-10,7"
+    // new: "+10,8"
+
+    let (old_start, old_count) = parse_range(old)?;
+    let (new_start, new_count) = parse_range(new)?;
+
+    Ok(HunkHeader {
+        old_start,
+        old_count,
+        new_start,
+        new_count,
+        section: (!section.is_empty()).then(|| section.trim_start().to_owned()),
+    })
+}
+
+/// rengeの解析
+fn parse_range(range: &str) -> Result<(usize, usize)> {
+    let range = range
+        .strip_prefix(['-', '+'])
+        .ok_or_eyre("invalid hunk range")?;
+
+    let mut parts = range.split(',');
+
+    let start = parts.next().unwrap().parse()?;
+    let count = parts.next().unwrap_or("1").parse()?;
+
+    Ok((start, count))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::model::FileStatus;
+    use crate::git::model::{DiffLineKind, FileStatus};
     use std::path::PathBuf;
 
     #[test]
@@ -379,5 +465,125 @@ stash@{1}|e269fbaab8631d7b790752e1cec9756bcdf83577|On feature/app-state: 保管
             "e269fbaab8631d7b790752e1cec9756bcdf83577"
         );
         assert_eq!(stashes[1].message, "On feature/app-state: 保管");
+    }
+
+    #[test]
+    fn test_parse_diff() {
+        let output = "\
+diff --git a/src/ui/log.rs b/src/ui/log.rs
+index b0142a1..d43851d 100644
+--- a/src/ui/log.rs
++++ b/src/ui/log.rs
+@@ -2,12 +2,15 @@
+ 
+ use ratatui::{
+     Frame,
+-    layout::{Constraint, Layout, Rect},
++    layout::{Constraint, Layout, Margin, Rect},
+     style::{Style, Stylize},
+-    widgets::{Block, BorderType, List, ListItem, ListState},
++    widgets::{
++        Block, BorderType, List, ListItem, ListState, Scrollbar, ScrollbarOrientation,
++        ScrollbarState,
++    },
+ };
+ 
+-use crate::{app::Application, git::model::Commit};
++use crate::{app::Application, git::model::Commit, ui::model::Focus};
+ 
+ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
+     let screen_state = &app.app_state.ui_state.log_screen_state;
+@@ -18,17 +21,37 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
+         .block(
+             Block::bordered()
+                 .border_type(BorderType::Rounded)
+-                .title(\" Log \")
+-                .cyan(),
++                .title(\"Commit Log \")
++                .border_style(match screen_state.focus {
++                    Focus::Left => Style::new().green(),
++                    Focus::Right => Style::new().white(),
++                }),
+         )
+         .white()
+         .highlight_style(Style::new().black().on_white());
+ 
++    // スクロールバー
++    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
++        .begin_symbol(None)
++        .end_symbol(None);
++    let mut scrollbar_state = ScrollbarState::new(app.app_state.repo_state.commits.len())
++        .position(screen_state.selection.selected_index);
++
+"
+        .to_string();
+
+        if let Ok(hunks) = parse_diff(output) {
+            assert_eq!(hunks[0].header.old_start, 2);
+            assert_eq!(hunks[0].header.old_count, 12);
+            assert_eq!(hunks[0].header.new_start, 2);
+            assert_eq!(hunks[0].header.new_count, 15);
+            assert_eq!(hunks[0].lines[0].text, " ");
+            assert_eq!(hunks[0].lines[0].kind, DiffLineKind::Context);
+            assert_eq!(hunks[0].lines[1].text, " use ratatui::{");
+            assert_eq!(hunks[0].lines[1].kind, DiffLineKind::Context);
+            assert_eq!(
+                hunks[0].lines[3].text,
+                "-    layout::{Constraint, Layout, Rect},"
+            );
+            assert_eq!(hunks[0].lines[3].kind, DiffLineKind::Delete);
+            assert_eq!(
+                hunks[0].lines[4].text,
+                "+    layout::{Constraint, Layout, Margin, Rect},"
+            );
+            assert_eq!(hunks[0].lines[4].kind, DiffLineKind::Add);
+            assert_eq!(hunks[1].header.old_start, 18);
+            assert_eq!(hunks[1].header.old_count, 17);
+            assert_eq!(hunks[1].header.new_start, 21);
+            assert_eq!(hunks[1].header.new_count, 37);
+            assert_eq!(hunks[1].lines[0].text, "         .block(");
+            assert_eq!(hunks[1].lines[0].kind, DiffLineKind::Context);
+            assert_eq!(hunks[1].lines[3].text, "-                .title(\" Log \")");
+            assert_eq!(hunks[1].lines[3].kind, DiffLineKind::Delete);
+            assert_eq!(
+                hunks[1].lines[7].text,
+                "+                    Focus::Left => Style::new().green(),"
+            );
+            assert_eq!(hunks[1].lines[7].kind, DiffLineKind::Add);
+        }
+    }
+
+    #[test]
+    fn test_parse_hunk_header() {
+        let input =
+            "@@ -18,17 +21,37 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {";
+        if let Ok(header) = parse_hunk_header(input) {
+            assert_eq!(header.old_start, 18);
+            assert_eq!(header.old_count, 17);
+            assert_eq!(header.new_start, 21);
+            assert_eq!(header.new_count, 37);
+            assert_eq!(
+                header.section,
+                Some(
+                    "pub fn render(frame: &mut Frame, app: &Application, area: Rect) {".to_string()
+                )
+            );
+        } else {
+            assert!(false);
+        }
+    }
+
+    #[test]
+    fn test_parse_range() {
+        let input = vec!["-18,17", "+21,37"];
+        if let Ok((s, c)) = parse_range(input[0]) {
+            assert_eq!(s, 18);
+            assert_eq!(c, 17);
+        }
+
+        if let Ok((s, c)) = parse_range(input[1]) {
+            assert_eq!(s, 21);
+            assert_eq!(c, 37);
+        }
     }
 }

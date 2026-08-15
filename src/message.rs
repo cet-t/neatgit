@@ -3,7 +3,10 @@
 use color_eyre::eyre::Error;
 use crossterm::event::Event;
 
-use crate::{git::model::RepositoryState, ui::model::Screen};
+use crate::{
+    git::model::RepositoryState,
+    ui::model::{CommitDetail, Screen},
+};
 
 /// UIコンポーネントやイベントハンドラから発信されるメッセージ
 #[derive(Debug)]
@@ -43,6 +46,12 @@ pub enum Message {
     ScrollDown,
     /// スクロールを1行上へ
     ScrollUp,
+    /// コミットが選択された
+    CommitSelected,
+    /// コミットの詳細取得の完了通知
+    CommitDetailFetched(CommitDetail),
+    /// コミット詳細ペインを閉じる
+    CommitDetailClosed,
 
     // ──────────────────────────────
     // ダイアログ
