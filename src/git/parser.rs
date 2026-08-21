@@ -1,7 +1,8 @@
 use color_eyre::eyre::{OptionExt, Result};
 
 use crate::git::model::{
-    Branch, Commit, DiffLine, DiffLineKind, FileStatus, GitFile, Hunk, HunkHeader, Stash,
+    Branch, Commit, CommitDetail, DiffFile, DiffLine, DiffLineKind, DiffStat, FileStatus, GitFile,
+    Hunk, HunkHeader, Stash,
 };
 use std::{path::PathBuf, vec};
 
@@ -209,46 +210,224 @@ pub fn parse_branch(output: String) -> Vec<Branch> {
     branches
 }
 
-/// git diffの解析を行う
-pub fn parse_diff(output: String) -> Result<Vec<Hunk>> {
-    let mut hunks = vec![];
-    let mut diff_lines: Vec<DiffLine> = vec![];
+/// git showの出力結果を解析しCommitDetailに変換
+pub fn parse_diff(output: &str) -> Result<CommitDetail> {
+    let mut state = State::MetaData;
+    let mut current_file: Option<DiffFile> = None;
+    let mut current_hunk: Option<Hunk> = None;
+    let mut commit_detail: CommitDetail = CommitDetail::default();
+
     for line in output.lines() {
-        if line.starts_with("@@") {
-            // hunk headerを検出
-            diff_lines = vec![];
-            hunks.push(Hunk {
-                header: parse_hunk_header(line)?,
-                lines: diff_lines,
-            })
-        } else {
-            if hunks.len() > 0 {
-                let index = hunks.len() - 1;
-                match line.as_bytes().first() {
-                    Some(b'+') => {
-                        hunks[index].lines.push(DiffLine {
-                            kind: DiffLineKind::Add,
-                            text: line.to_string(),
-                        });
+        match state {
+            State::MetaData => {
+                if line.starts_with("Commit:") {
+                    commit_detail.hash = line
+                        .strip_prefix("Commit:")
+                        .ok_or_eyre("failed parse hash of commit")?
+                        .trim()
+                        .to_string();
+                }
+                if line.starts_with("Author:") {
+                    commit_detail.author = line
+                        .strip_prefix("Author:")
+                        .ok_or_eyre("failed parse author of commit")?
+                        .trim()
+                        .to_string();
+                }
+
+                if line.starts_with("Email:") {
+                    commit_detail.email = line
+                        .strip_prefix("Email:")
+                        .ok_or_eyre("failed parse email of commit")?
+                        .trim()
+                        .to_string();
+                }
+
+                if line.starts_with("Date:") {
+                    commit_detail.date = line
+                        .strip_prefix("Date:")
+                        .ok_or_eyre("failed parse date of commit")?
+                        .trim()
+                        .to_string();
+                }
+
+                if line.starts_with("Message") {
+                    commit_detail.message = line
+                        .strip_prefix("Message:")
+                        .ok_or_eyre("failed parse message of commit")?
+                        .trim()
+                        .to_string();
+                }
+
+                // numstatの行が来たときの処理
+                if is_numstat_line(line) {
+                    // MetaData解析の終了
+                    state = State::NumSta;
+                    commit_detail.stats.push(parse_stat(line)?);
+                }
+            }
+            State::NumSta => {
+                if line.starts_with("diff --git") {
+                    state = State::File;
+                    current_file = Some(DiffFile::default())
+                } else if !line.is_empty() {
+                    commit_detail.stats.push(parse_stat(line)?);
+                }
+            }
+            State::File => {
+                if line.starts_with("@@ ") {
+                    state = State::Hunk;
+                    // Hunkヘッダーの解析
+                    current_hunk = Some(Hunk::new(parse_hunk_header(line)?));
+                } else if line.starts_with("index ") {
+                    current_file.as_mut().ok_or_eyre("")?.index = line
+                        .strip_prefix("index ")
+                        .ok_or_eyre("failed parse hunk index")?
+                        .to_string();
+                } else if line.starts_with("--- ") {
+                    if line
+                        .strip_prefix("--- ")
+                        .ok_or_eyre("failed parse hunk old file name")?
+                        == "/dev/null"
+                    {
+                        current_file.as_mut().ok_or_eyre("")?.old_name = None;
+                    } else {
+                        current_file.as_mut().ok_or_eyre("")?.old_name = Some(
+                            line.strip_prefix("--- a/")
+                                .ok_or_eyre("faild parse hunk old file name")?
+                                .to_string(),
+                        );
                     }
-                    Some(b'-') => {
-                        hunks[index].lines.push(DiffLine {
-                            kind: DiffLineKind::Delete,
-                            text: line.to_string(),
-                        });
+                } else if line.starts_with("+++ ") {
+                    if line
+                        .strip_prefix("+++ ")
+                        .ok_or_eyre("failed parse hunk new file name")?
+                        == "/dev/null"
+                    {
+                        current_file.as_mut().ok_or_eyre("")?.new_name = None;
+                    } else {
+                        current_file.as_mut().ok_or_eyre("")?.new_name = Some(
+                            line.strip_prefix("+++ b/")
+                                .ok_or_eyre("faild parse hunk new file name")?
+                                .to_string(),
+                        );
                     }
-                    Some(b' ') => {
-                        hunks[index].lines.push(DiffLine {
-                            kind: DiffLineKind::Context,
-                            text: line.to_string(),
-                        });
+                }
+            }
+            State::Hunk => {
+                if line.starts_with("@@ ") {
+                    // 次のHunkへ移項: 現在のHunkは手放す
+                    if let Some(hunk) = current_hunk.take() {
+                        current_file.as_mut().ok_or_eyre("")?.hunks.push(hunk);
                     }
-                    _ => {}
+                    // 新規のHunkを生成
+                    current_hunk = Some(Hunk::new(parse_hunk_header(line)?))
+                } else if line.starts_with("diff --git ") {
+                    state = State::File;
+                    // 既に作成されているHunkのプッシュ
+                    if let Some(hunk) = current_hunk.take() {
+                        current_file
+                            .as_mut()
+                            .ok_or_eyre("failed get current_file")?
+                            .hunks
+                            .push(hunk);
+                    }
+                    // 既に作成されているDiffFileのプッシュ
+                    if let Some(file) = current_file.take() {
+                        commit_detail.files.push(file);
+                    }
+
+                    current_file = Some(DiffFile::default());
+                } else {
+                    // 通常のHunk解析
+                    match line.as_bytes().first() {
+                        Some(b'+') => {
+                            current_hunk
+                                .as_mut()
+                                .ok_or_eyre("failed get current hunk")?
+                                .lines
+                                .push(DiffLine {
+                                    kind: DiffLineKind::Add,
+                                    text: line.to_string(),
+                                });
+                        }
+                        Some(b'-') => {
+                            current_hunk
+                                .as_mut()
+                                .ok_or_eyre("failed get current hunk")?
+                                .lines
+                                .push(DiffLine {
+                                    kind: DiffLineKind::Delete,
+                                    text: line.to_string(),
+                                });
+                        }
+                        Some(b' ') => {
+                            current_hunk
+                                .as_mut()
+                                .ok_or_eyre("failed get current hunk")?
+                                .lines
+                                .push(DiffLine {
+                                    kind: DiffLineKind::Context,
+                                    text: line.to_string(),
+                                });
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
     }
-    Ok(hunks)
+    // 最終行を読み終えた後の処理
+    if let Some(hunk) = current_hunk.take() {
+        current_file.as_mut().ok_or_eyre("")?.hunks.push(hunk);
+    }
+
+    if let Some(file) = current_file.take() {
+        commit_detail.files.push(file);
+    }
+
+    Ok(commit_detail)
+}
+
+fn is_numstat_line(line: &str) -> bool {
+    let mut parts = line.split("\t");
+    let add = parts.next();
+    let del = parts.next();
+    let name = parts.next();
+    add.is_some() && del.is_some() && name.is_some()
+}
+
+#[derive(Debug, PartialEq)]
+enum State {
+    MetaData,
+    NumSta,
+    File,
+    Hunk,
+}
+
+/// git numstatの解析
+fn parse_stat(input: &str) -> Result<DiffStat> {
+    let mut elements = input.split('\t');
+    Ok(DiffStat {
+        add: match elements.next() {
+            Some(str) => {
+                println!("{:?}", str);
+                if str == "-" { None } else { Some(str.parse()?) }
+            }
+            None => None,
+        },
+        delete: match elements.next() {
+            Some(str) => {
+                if str == "-" {
+                    None
+                } else {
+                    Some(str.parse()?)
+                }
+            }
+            None => None,
+        },
+        name: elements.next().unwrap().to_string(),
+    })
 }
 
 /// Hunk Headeの解析
@@ -470,87 +649,144 @@ stash@{1}|e269fbaab8631d7b790752e1cec9756bcdf83577|On feature/app-state: 保管
     #[test]
     fn test_parse_diff() {
         let output = "\
-diff --git a/src/ui/log.rs b/src/ui/log.rs
-index b0142a1..d43851d 100644
---- a/src/ui/log.rs
-+++ b/src/ui/log.rs
-@@ -2,12 +2,15 @@
- 
- use ratatui::{
-     Frame,
--    layout::{Constraint, Layout, Rect},
-+    layout::{Constraint, Layout, Margin, Rect},
-     style::{Style, Stylize},
--    widgets::{Block, BorderType, List, ListItem, ListState},
-+    widgets::{
-+        Block, BorderType, List, ListItem, ListState, Scrollbar, ScrollbarOrientation,
-+        ScrollbarState,
-+    },
+Commit:369c43fd16fd6336ab8e582e81484b7d89214010
+Author:Code Author
+Email:sample@example.com
+Date:2026-08-15T17:22:18+09:00
+Message:feat: show more details in commit log
+
+15\t9\tsrc/input.rs
+2\t0\tsrc/message.rs
+93\t17\tsrc/ui/log.rs
+8\t1\tsrc/ui/model.rs
+13\t7\tsrc/update.rs
+
+diff --git a/src/input.rs b/src/input.rs
+index a733d03..ea3707a 100644
+--- a/src/input.rs
++++ b/src/input.rs
+@@ -4,7 +4,7 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
+ use crate::{
+     message::Message,
+     ui::model::{
+-        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Screen, UiState,
++        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Mode, Screen, UiState,
+     },
  };
  
--use crate::{app::Application, git::model::Commit};
-+use crate::{app::Application, git::model::Commit, ui::model::Focus};
+@@ -98,14 +98,20 @@ fn handle_branch_create_dialog_event(_event: &KeyEvent, _dialog: &BranchDialogSt
+ }
  
- pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
-     let screen_state = &app.app_state.ui_state.log_screen_state;
-@@ -18,17 +21,37 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
-         .block(
-             Block::bordered()
-                 .border_type(BorderType::Rounded)
--                .title(\" Log \")
--                .cyan(),
-+                .title(\"Commit Log \")
-+                .border_style(match screen_state.focus {
-+                    Focus::Left => Style::new().green(),
-+                    Focus::Right => Style::new().white(),
-+                }),
-         )
-         .white()
-         .highlight_style(Style::new().black().on_white());
- 
-+    // スクロールバー
-+    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-+        .begin_symbol(None)
-+        .end_symbol(None);
-+    let mut scrollbar_state = ScrollbarState::new(app.app_state.repo_state.commits.len())
-+        .position(screen_state.selection.selected_index);
-+
+ /// ログスクリーンイベントの操作
+-fn handle_log_screen_event(event: &KeyEvent, _state: &crate::ui::model::LogScreenState) -> Message {
+-    match event.code {
+-        KeyCode::Down => Message::SelectNext,
+-        KeyCode::Char('j') => Message::SelectNext,
+-        KeyCode::Up => Message::SelectPrev,
+-        KeyCode::Char('k') => Message::SelectPrev,
+-        KeyCode::Enter => Message::CommitSelected,
+-        _ => Message::None,
++fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreenState) -> Message {
++    match state.mode {
++        Mode::List => match event.code {
++            KeyCode::Down => Message::SelectNext,
++            KeyCode::Char('j') => Message::SelectNext,
++            KeyCode::Up => Message::SelectPrev,
++            KeyCode::Char('k') => Message::SelectPrev,
++            KeyCode::Enter => Message::CommitSelected,
++            _ => Message::None,
++        },
++        Mode::Detail => match event.code {
++            KeyCode::Esc => Message::CommitDetailClosed,
++            _ => Message::None,
++        },
+     }
+ }
+diff --git a/src/update.rs b/src/update.rs
+index a590b37..b862239 100644
+--- a/src/update.rs
++++ b/src/update.rs
+@@ -13,7 +13,7 @@ use crate::{
+     git::{model::RepositoryState, runner},
+     message::Message,
+     ui::model::{
+-        BranchDialogState, CommandDialogState, CommitDetail, CommitDialogState, Dialog, Focus,
++        BranchDialogState, CommandDialogState, CommitDetail, CommitDialogState, Dialog, Mode,
+         OperationLogKind, ProgressDialogState, Screen,
+     },
+ };
+@@ -35,6 +35,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
+         Message::SelectPrev => select_prev(app),
+         Message::CommitSelected => select_commit(app),
+         Message::CommitDetailFetched(cd) => set_commit_detail(app, cd),
++        Message::CommitDetailClosed => close_commit_detail(app),
+         _ => {}
+     };
+     Ok(())
 "
         .to_string();
 
-        if let Ok(hunks) = parse_diff(output) {
-            assert_eq!(hunks[0].header.old_start, 2);
-            assert_eq!(hunks[0].header.old_count, 12);
-            assert_eq!(hunks[0].header.new_start, 2);
-            assert_eq!(hunks[0].header.new_count, 15);
-            assert_eq!(hunks[0].lines[0].text, " ");
-            assert_eq!(hunks[0].lines[0].kind, DiffLineKind::Context);
-            assert_eq!(hunks[0].lines[1].text, " use ratatui::{");
-            assert_eq!(hunks[0].lines[1].kind, DiffLineKind::Context);
-            assert_eq!(
-                hunks[0].lines[3].text,
-                "-    layout::{Constraint, Layout, Rect},"
-            );
-            assert_eq!(hunks[0].lines[3].kind, DiffLineKind::Delete);
-            assert_eq!(
-                hunks[0].lines[4].text,
-                "+    layout::{Constraint, Layout, Margin, Rect},"
-            );
-            assert_eq!(hunks[0].lines[4].kind, DiffLineKind::Add);
-            assert_eq!(hunks[1].header.old_start, 18);
-            assert_eq!(hunks[1].header.old_count, 17);
-            assert_eq!(hunks[1].header.new_start, 21);
-            assert_eq!(hunks[1].header.new_count, 37);
-            assert_eq!(hunks[1].lines[0].text, "         .block(");
-            assert_eq!(hunks[1].lines[0].kind, DiffLineKind::Context);
-            assert_eq!(hunks[1].lines[3].text, "-                .title(\" Log \")");
-            assert_eq!(hunks[1].lines[3].kind, DiffLineKind::Delete);
-            assert_eq!(
-                hunks[1].lines[7].text,
-                "+                    Focus::Left => Style::new().green(),"
-            );
-            assert_eq!(hunks[1].lines[7].kind, DiffLineKind::Add);
-        }
+        let detail = parse_diff(&output).expect("parse_diff should succeed");
+        assert_eq!(detail.hash, "369c43fd16fd6336ab8e582e81484b7d89214010");
+        assert_eq!(detail.author, "Code Author");
+        assert_eq!(detail.email, "sample@example.com");
+        assert_eq!(detail.date, "2026-08-15T17:22:18+09:00");
+
+        assert_eq!(detail.stats.len(), 5);
+        assert_eq!(detail.stats[0].name, "src/input.rs");
+        assert_eq!(detail.stats[0].add, Some(15));
+        assert_eq!(detail.stats[0].delete, Some(9));
+        assert_eq!(detail.stats[1].name, "src/message.rs");
+        assert_eq!(detail.stats[1].add, Some(2));
+        assert_eq!(detail.stats[1].delete, Some(0));
+        assert_eq!(detail.stats[2].name, "src/ui/log.rs");
+        assert_eq!(detail.stats[2].add, Some(93));
+        assert_eq!(detail.stats[2].delete, Some(17));
+        assert_eq!(detail.stats[3].name, "src/ui/model.rs");
+        assert_eq!(detail.stats[3].add, Some(8));
+        assert_eq!(detail.stats[3].delete, Some(1));
+        assert_eq!(detail.stats[4].name, "src/update.rs");
+        assert_eq!(detail.stats[4].add, Some(13));
+        assert_eq!(detail.stats[4].delete, Some(7));
+
+        assert_eq!(detail.files.len(), 2);
+
+        // 1st file: src/input.rs
+        let file1 = &detail.files[0];
+        assert_eq!(file1.old_name.as_deref(), Some("src/input.rs"));
+        assert_eq!(file1.new_name.as_deref(), Some("src/input.rs"));
+        assert_eq!(file1.index, "a733d03..ea3707a 100644");
+        assert_eq!(file1.hunks.len(), 2);
+
+        let hunk1_1 = &file1.hunks[0];
+        assert_eq!(hunk1_1.header.old_start, 4);
+        assert_eq!(hunk1_1.header.old_count, 7);
+        assert_eq!(hunk1_1.header.new_start, 4);
+        assert_eq!(hunk1_1.header.new_count, 7);
+        assert_eq!(hunk1_1.lines.len(), 8);
+        assert_eq!(hunk1_1.lines[3].kind, DiffLineKind::Delete);
+        assert_eq!(
+            hunk1_1.lines[3].text,
+            "-        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Screen, UiState,"
+        );
+        assert_eq!(hunk1_1.lines[4].kind, DiffLineKind::Add);
+        assert_eq!(
+            hunk1_1.lines[4].text,
+            "+        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Mode, Screen, UiState,"
+        );
+
+        let hunk1_2 = &file1.hunks[1];
+        assert_eq!(hunk1_2.header.old_start, 98);
+        assert_eq!(hunk1_2.header.old_count, 14);
+        assert_eq!(hunk1_2.header.new_start, 98);
+        assert_eq!(hunk1_2.header.new_count, 20);
+
+        // 2nd file: src/update.rs
+        let file2 = &detail.files[1];
+        assert_eq!(file2.old_name.as_deref(), Some("src/update.rs"));
+        assert_eq!(file2.new_name.as_deref(), Some("src/update.rs"));
+        assert_eq!(file2.index, "a590b37..b862239 100644");
+        assert_eq!(file2.hunks.len(), 2);
     }
 
     #[test]
@@ -585,5 +821,30 @@ index b0142a1..d43851d 100644
             assert_eq!(s, 21);
             assert_eq!(c, 37);
         }
+    }
+
+    #[test]
+    fn test_parse_stat() {
+        // case 1: text file
+        let input = "13\t7\tsrc/update.rs";
+        let stat = parse_stat(input).expect("failed parse diff stat");
+        assert_eq!(stat.name, "src/update.rs");
+        assert_eq!(stat.add, Some(13));
+        assert_eq!(stat.delete, Some(7));
+
+        // case 2: binary file
+        let input = "-\t-\tsrc/image.jpeg";
+        let stat = parse_stat(input).expect("failed parse diff stat");
+        assert_eq!(stat.name, "src/image.jpeg");
+        assert_eq!(stat.add, None);
+        assert_eq!(stat.delete, None);
+    }
+
+    #[test]
+    fn test_is_numstat_line() {
+        let line = "13\t7\tsrc/update.rs";
+        assert!(is_numstat_line(line));
+        let line = "src/image.jpeg";
+        assert!(!is_numstat_line(line));
     }
 }

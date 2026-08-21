@@ -83,6 +83,13 @@ pub fn show_commit(path: &PathBuf, commit_hash: &str) -> Result<String> {
     execute_string(
         path,
         "git",
-        &["show", "--no-color", "--format=format:''", commit_hash],
+        &[
+            "show",
+            "--no-color",
+            "--numstat",
+            "-p",
+            "--format=format:'Author:%an%nEmail:%ae%nDate:%aI%nMessage:%s'",
+            commit_hash,
+        ],
     )
 }

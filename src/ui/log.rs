@@ -78,7 +78,7 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
                 .selection
                 .selected_index];
             let line_detail_pane = match &app.app_state.ui_state.log_screen_state.commit_detail {
-                Some(d) => Paragraph::new(create_commit_detail(&d.hunks, commit))
+                Some(d) => Paragraph::new("")
                     .block(Block::bordered().border_type(BorderType::Rounded).green())
                     .white(),
                 None => Paragraph::new(""),

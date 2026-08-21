@@ -1,4 +1,4 @@
-use crate::git::model::Hunk;
+use crate::git::model::{CommitDetail};
 
 // UIの状態を保持する構造体
 #[derive(Debug, Default)]
@@ -67,12 +67,6 @@ pub struct LogScreenState {
     pub mode: Mode,
     pub detail_scroll: usize,
     pub commit_detail: Option<CommitDetail>,
-}
-
-#[derive(Debug, Default)]
-pub struct CommitDetail {
-    pub hash: String,
-    pub hunks: Vec<Hunk>,
 }
 
 #[derive(Debug, PartialEq, Default)]
