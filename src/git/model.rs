@@ -27,6 +27,24 @@ pub struct Commit {
     pub message: String,
 }
 
+#[derive(Debug, Default)]
+pub struct CommitDetail {
+    pub hash: String,
+    pub author: String,
+    pub email: String,
+    pub date: String,
+    pub message: String,
+    pub stats: Vec<DiffStat>,
+    pub files: Vec<DiffFile>,
+}
+
+#[derive(Debug)]
+pub struct DiffStat {
+    pub name: String,
+    pub add: Option<usize>,
+    pub delete: Option<usize>,
+}
+
 #[derive(Debug)]
 pub struct Stash {
     pub id: String,
@@ -46,19 +64,36 @@ pub struct Branch {
     pub is_head: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Default)]
+pub struct DiffFile {
+    pub old_name: Option<String>,
+    pub new_name: Option<String>,
+    pub index: String,
+    pub hunks: Vec<Hunk>,
+}
+
+#[derive(Debug, Clone)]
 pub struct DiffLine {
     pub kind: DiffLineKind,
     pub text: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Default)]
 pub struct Hunk {
     pub header: HunkHeader,
     pub lines: Vec<DiffLine>,
 }
 
-#[derive(Debug)]
+impl Hunk {
+    pub fn new(header: HunkHeader) -> Self {
+        Self {
+            header,
+            lines: vec![],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct HunkHeader {
     pub old_start: usize,
     pub old_count: usize,
@@ -75,7 +110,7 @@ pub struct GitFile {
 }
 
 /// HunkのDiffの種類
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub enum DiffLineKind {
     Context,
     Add,

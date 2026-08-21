@@ -3,13 +3,10 @@ use std::path::PathBuf;
 
 use color_eyre::eyre::Result;
 
-use crate::{
-    git::{
-        command,
-        model::RepositoryState,
-        parser::{parse_branch, parse_diff, parse_file, parse_log, parse_stash},
-    },
-    ui::model::CommitDetail,
+use crate::git::{
+    command,
+    model::{CommitDetail, RepositoryState},
+    parser::{parse_branch, parse_diff, parse_file, parse_log, parse_stash},
 };
 
 /// GitServiceの責務は
@@ -38,10 +35,7 @@ impl GitService {
 
     /// コミット詳細のHunkを読み込み
     pub fn load_commit_detail(&self, hash: &str) -> Result<CommitDetail> {
-        Ok(CommitDetail {
-            hash: hash.to_string(),
-            hunks: parse_diff(command::show_commit(&self.root_path, hash)?)?,
-        })
+        parse_diff(&command::show_commit(&self.root_path, hash)?)
     }
 
     // Gitで使える機能は以下に追加する

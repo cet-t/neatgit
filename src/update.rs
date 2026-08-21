@@ -10,11 +10,14 @@ use color_eyre::eyre::Result;
 
 use crate::{
     app::Application,
-    git::{model::RepositoryState, runner},
+    git::{
+        model::{CommitDetail, RepositoryState},
+        runner,
+    },
     message::Message,
     ui::model::{
-        BranchDialogState, CommandDialogState, CommitDetail, CommitDialogState, Dialog, Mode,
-        OperationLogKind, ProgressDialogState, Screen,
+        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Mode, OperationLogKind,
+        ProgressDialogState, Screen,
     },
 };
 
