@@ -4,8 +4,8 @@ use color_eyre::eyre::Error;
 use crossterm::event::Event;
 
 use crate::{
-    git::model::RepositoryState,
-    ui::model::{CommitDetail, Screen},
+    git::model::{CommitDetail, RepositoryState},
+    ui::model::Screen,
 };
 
 /// UIコンポーネントやイベントハンドラから発信されるメッセージ
