@@ -411,7 +411,6 @@ fn parse_stat(input: &str) -> Result<DiffStat> {
     Ok(DiffStat {
         add: match elements.next() {
             Some(str) => {
-                println!("{:?}", str);
                 if str == "-" { None } else { Some(str.parse()?) }
             }
             None => None,

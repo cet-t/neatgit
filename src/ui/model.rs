@@ -1,4 +1,4 @@
-use crate::git::model::{CommitDetail};
+use crate::git::model::CommitDetail;
 
 // UIの状態を保持する構造体
 #[derive(Debug, Default)]
