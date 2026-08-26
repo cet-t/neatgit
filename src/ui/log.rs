@@ -13,8 +13,11 @@ use ratatui::{
 
 use crate::{
     app::Application,
-    git::model::{Commit, DiffLineKind, Hunk, HunkHeader},
-    ui::model::Mode,
+    git::model::{Commit, CommitDetail, DiffFile, DiffLineKind, DiffStat, Hunk, HunkHeader},
+    ui::{
+        common::{calc_stat_bar, create_stat_line, create_stat_summary},
+        model::{Mode, StatLine},
+    },
 };
 
 pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
@@ -78,7 +81,7 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
                 .selection
                 .selected_index];
             let line_detail_pane = match &app.app_state.ui_state.log_screen_state.commit_detail {
-                Some(d) => Paragraph::new("")
+                Some(d) => Paragraph::new(create_commit_detail(d, &commit))
                     .block(Block::bordered().border_type(BorderType::Rounded).green())
                     .white(),
                 None => Paragraph::new(""),
@@ -125,16 +128,83 @@ fn create_hunk_lines(hunk: &Hunk) -> Vec<Line<'_>> {
     vec
 }
 
-fn create_commit_detail<'a>(hunks: &'a Vec<Hunk>, commit: &'a Commit) -> Vec<Line<'a>> {
+fn create_stat_lines(stats: &Vec<DiffStat>) -> Vec<Line<'_>> {
+    let add_bar: Vec<Span<'_>> = vec![];
+    todo!()
+}
+
+fn create_diff_file_lines(file: &DiffFile) -> Vec<Line<'_>> {
+    // TODO: バイナリファイルかどうかの判定
+    // statを調べる
+    let is_binary: bool = false;
+
+    let mut lines: Vec<Line<'_>> = vec![];
+    match (&file.old_name, &file.new_name) {
+        (None, Some(new_name)) => {
+            // 新規作成
+            lines.push(Line::from(format!(
+                "diff --git a/{}, b/{}",
+                new_name, new_name
+            )));
+        }
+        (Some(old_name), Some(new_name)) => {
+            // 更新
+            lines.push(Line::from(format!(
+                "diff --git a/{}, b/{}",
+                old_name, new_name
+            )));
+        }
+        (Some(old_name), None) => {
+            // 削除
+            lines.push(Line::from(format!(
+                "diff --git a/{}, b/{}",
+                old_name, old_name
+            )));
+        }
+        _ => {} // 新旧どちらもNoneの場合は何もしない
+    }
+    // TODO: hunksの追加
+    if !is_binary {
+        for hunk in &file.hunks {
+            lines.append(&mut create_hunk_lines(hunk));
+        }
+    } else {
+        // バリナリファイルである旨の記述
+    }
+    lines
+}
+
+// TODO: CommitDetailを受け取って出力を構築するように修正
+fn create_commit_detail<'a>(commit_detail: &'a CommitDetail, commit: &'a Commit) -> Vec<Line<'a>> {
+    // Margeコミットか判定
+    // 判定基準：親コミットを2以上持つこと
+    let is_marge = commit.parents.len() > 1;
     let mut lines: Vec<Line<'_>> = vec![
         Line::from(format!("commit {}", &commit.hash)).yellow(),
-        Line::from(format!("Author: {}", &commit.author)).white(),
+        Line::from(format!(
+            "Author: {} <{}>",
+            &commit.author, &commit_detail.email
+        ))
+        .white(),
         Line::from(""),
         Line::from(format!("    {}", &commit.message)).white(),
         Line::from(""),
     ];
-    for hunk in hunks {
-        lines.append(&mut create_hunk_lines(&hunk));
+
+    lines.push(Line::from(Span::from("---")));
+
+    for stat in calc_stat_bar(&commit_detail.stats) {
+        let spans = create_stat_line(&stat);
+        lines.push(Line::from(spans));
+    }
+    lines.push(create_stat_summary(&commit_detail.stats));
+
+    lines.push(Line::from(Span::from("")));
+
+    if !is_marge {
+        for file in &commit_detail.files {
+            lines.append(&mut create_diff_file_lines(file));
+        }
     }
     lines
 }

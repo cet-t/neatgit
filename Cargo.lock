@@ -1858,4 +1858,5 @@ dependencies = [
  "ratatui",
  "shell-words",
  "tempfile",
+ "unicode-width",
 ]
