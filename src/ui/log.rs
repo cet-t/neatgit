@@ -14,7 +14,10 @@ use ratatui::{
 use crate::{
     app::Application,
     git::model::{Commit, CommitDetail, DiffFile, DiffLineKind, DiffStat, Hunk, HunkHeader},
-    ui::model::Mode,
+    ui::{
+        common::{calc_stat_bar, create_stat_line, create_stat_summary},
+        model::{Mode, StatLine},
+    },
 };
 
 pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
@@ -134,7 +137,7 @@ fn create_diff_file_lines(file: &DiffFile) -> Vec<Line<'_>> {
     // TODO: バイナリファイルかどうかの判定
     // statを調べる
     let is_binary: bool = false;
-    
+
     let mut lines: Vec<Line<'_>> = vec![];
     match (&file.old_name, &file.new_name) {
         (None, Some(new_name)) => {
@@ -178,15 +181,26 @@ fn create_commit_detail<'a>(commit_detail: &'a CommitDetail, commit: &'a Commit)
     let is_marge = commit.parents.len() > 1;
     let mut lines: Vec<Line<'_>> = vec![
         Line::from(format!("commit {}", &commit.hash)).yellow(),
-        Line::from(format!("Author: {}", &commit.author)).white(),
+        Line::from(format!(
+            "Author: {} <{}>",
+            &commit.author, &commit_detail.email
+        ))
+        .white(),
         Line::from(""),
         Line::from(format!("    {}", &commit.message)).white(),
         Line::from(""),
     ];
 
-    // TODO: insert stat
-    // lines.append(&mut create_stat_lines(&commit_detail.stats));
-    // TODO: insert show diff file
+    lines.push(Line::from(Span::from("---")));
+
+    for stat in calc_stat_bar(&commit_detail.stats) {
+        let spans = create_stat_line(&stat);
+        lines.push(Line::from(spans));
+    }
+    lines.push(create_stat_summary(&commit_detail.stats));
+
+    lines.push(Line::from(Span::from("")));
+
     if !is_marge {
         for file in &commit_detail.files {
             lines.append(&mut create_diff_file_lines(file));

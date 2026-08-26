@@ -156,6 +156,17 @@ pub enum OperationLogKind {
     Alert,
 }
 
+/// StatBar表示用の行モデル
+#[derive(Debug)]
+pub struct StatLine {
+    pub file_name: String,
+    pub name_padding: usize,
+    pub changes_padding: usize,
+    pub add: usize,
+    pub del: usize,
+    pub total: usize,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
