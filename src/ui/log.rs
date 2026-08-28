@@ -36,7 +36,7 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
                 }),
         )
         .white()
-        .highlight_style(Style::new().black().on_white());
+        .highlight_style(Style::new().black().on_green());
 
     // スクロールバー
     let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
@@ -50,7 +50,7 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
     list_state.select(Some(screen_state.selection.selected_index));
 
     // 描画
-    match app.app_state.ui_state.log_screen_state.mode {
+    match screen_state.mode {
         Mode::List => {
             frame.render_stateful_widget(list, area, &mut list_state);
             frame.render_stateful_widget(
@@ -63,7 +63,8 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
             );
         }
         Mode::Detail => {
-            frame.render_stateful_widget(list, left, &mut list_state);
+            let mini_list = list.highlight_style(Style::new().white().on_gray());
+            frame.render_stateful_widget(mini_list, left, &mut list_state);
             frame.render_stateful_widget(
                 scrollbar,
                 left.inner(Margin {
@@ -73,21 +74,38 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
                 &mut scrollbar_state,
             );
 
-            // 詳細ペインの作成
-            let commit = &app.app_state.repo_state.commits[app
-                .app_state
-                .ui_state
-                .log_screen_state
-                .selection
-                .selected_index];
-            let line_detail_pane = match &app.app_state.ui_state.log_screen_state.commit_detail {
-                Some(d) => Paragraph::new(create_commit_detail(d, &commit))
+            let commit = &app.app_state.repo_state.commits[screen_state.selection.selected_index];
+            let detail_lines = match screen_state.commit_detail.as_ref() {
+                Some(d) => Some(create_commit_detail(d, &commit)),
+                None => None,
+            };
+            let line_detail_pane = match detail_lines {
+                Some(lines) => List::new(lines)
                     .block(Block::bordered().border_type(BorderType::Rounded).green())
+                    .highlight_style(Style::new().black().on_green())
                     .white(),
-                None => Paragraph::new(""),
+                None => List::new(vec![""]),
             };
 
-            frame.render_widget(line_detail_pane, right);
+            let mut detail_list_state = ListState::default();
+            detail_list_state.select(Some(screen_state.detail_scroll.selected_index));
+            // スクロールバー
+            let detail_scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .begin_symbol(None)
+                .end_symbol(None);
+            let mut detail_scrollbar_state =
+                ScrollbarState::new(app.app_state.ui_state.log_screen_state.detail_len)
+                    .position(screen_state.detail_scroll.selected_index);
+
+            frame.render_stateful_widget(line_detail_pane, right, &mut detail_list_state);
+            frame.render_stateful_widget(
+                detail_scrollbar,
+                right.inner(Margin {
+                    horizontal: 0,
+                    vertical: 1,
+                }),
+                &mut detail_scrollbar_state,
+            );
         }
     }
 }
@@ -115,7 +133,7 @@ fn create_commit_list(commits: &Vec<Commit>) -> Vec<ListItem<'_>> {
         .collect()
 }
 
-fn create_hunk_lines(hunk: &Hunk) -> Vec<Line<'_>> {
+fn create_hunk_lines<'a>(hunk: &'a Hunk) -> Vec<Line<'a>> {
     let mut vec = vec![create_hunk_header(&hunk.header)];
     for line in &hunk.lines {
         let span = match line.kind {
@@ -126,11 +144,6 @@ fn create_hunk_lines(hunk: &Hunk) -> Vec<Line<'_>> {
         vec.push(Line::from(span));
     }
     vec
-}
-
-fn create_stat_lines(stats: &Vec<DiffStat>) -> Vec<Line<'_>> {
-    let add_bar: Vec<Span<'_>> = vec![];
-    todo!()
 }
 
 fn create_diff_file_lines(file: &DiffFile) -> Vec<Line<'_>> {
@@ -163,7 +176,7 @@ fn create_diff_file_lines(file: &DiffFile) -> Vec<Line<'_>> {
         }
         _ => {} // 新旧どちらもNoneの場合は何もしない
     }
-    // TODO: hunksの追加
+    // hunksの追加
     if !is_binary {
         for hunk in &file.hunks {
             lines.append(&mut create_hunk_lines(hunk));
@@ -174,8 +187,11 @@ fn create_diff_file_lines(file: &DiffFile) -> Vec<Line<'_>> {
     lines
 }
 
-// TODO: CommitDetailを受け取って出力を構築するように修正
-fn create_commit_detail<'a>(commit_detail: &'a CommitDetail, commit: &'a Commit) -> Vec<Line<'a>> {
+/// CommitDetailを受け取って出力を構築
+pub fn create_commit_detail<'a>(
+    commit_detail: &'a CommitDetail,
+    commit: &'a Commit,
+) -> Vec<Line<'a>> {
     // Margeコミットか判定
     // 判定基準：親コミットを2以上持つこと
     let is_marge = commit.parents.len() > 1;

@@ -6,7 +6,10 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use crate::{git::model::DiffStat, ui::model::StatLine};
+use crate::{
+    git::model::{CommitDetail, DiffStat},
+    ui::model::StatLine,
+};
 
 const MAX_GRAPH_WIDTH: usize = 50; // スタットグラフの最大表示幅
 
@@ -104,8 +107,37 @@ pub fn create_stat_summary(stats: &Vec<DiffStat>) -> Line<'static> {
     ))
 }
 
+/// コミット詳細表示行の計算
+pub fn calc_commit_detail_row(commit_detail: &CommitDetail) -> usize {
+    let header_len = 6;
+    let stat_len = &commit_detail.stats.len() + 2;
+    let file_cnt = &commit_detail.files.len();
+    let hunk_header_cnt = &commit_detail
+        .files
+        .iter()
+        .map(|file| file.hunks.len())
+        .sum::<usize>();
+    let total_hunks = &commit_detail
+        .files
+        .iter()
+        .map(|file| {
+            file.hunks
+                .iter()
+                .map(|hunk| hunk.lines.len())
+                .sum::<usize>()
+        })
+        .sum();
+    let total = header_len + stat_len + file_cnt + hunk_header_cnt + total_hunks;
+    total
+}
+
 #[cfg(test)]
 mod test {
+    use crate::{
+        git::{model::Commit, parser},
+        ui::log,
+    };
+
     use super::*;
 
     #[test]
@@ -145,5 +177,97 @@ mod test {
         assert_eq!(1, lines[0].changes_padding);
         assert_eq!(0, lines[1].changes_padding);
         assert_eq!(1, lines[2].changes_padding);
+    }
+
+    #[test]
+    fn test_calc_commit_detail_row() {
+        let output = "\
+Commit:369c43fd16fd6336ab8e582e81484b7d89214010
+Author:Code Author
+Email:sample@example.com
+Date:2026-08-15T17:22:18+09:00
+Message:feat: show more details in commit log
+
+15\t9\tsrc/input.rs
+2\t0\tsrc/message.rs
+93\t17\tsrc/ui/log.rs
+8\t1\tsrc/ui/model.rs
+13\t7\tsrc/update.rs
+
+diff --git a/src/input.rs b/src/input.rs
+index a733d03..ea3707a 100644
+--- a/src/input.rs
++++ b/src/input.rs
+@@ -4,7 +4,7 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
+ use crate::{
+     message::Message,
+     ui::model::{
+-        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Screen, UiState,
++        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Mode, Screen, UiState,
+     },
+ };
+ 
+@@ -98,14 +98,20 @@ fn handle_branch_create_dialog_event(_event: &KeyEvent, _dialog: &BranchDialogSt
+ }
+ 
+ /// ログスクリーンイベントの操作
+-fn handle_log_screen_event(event: &KeyEvent, _state: &crate::ui::model::LogScreenState) -> Message {
+-    match event.code {
+-        KeyCode::Down => Message::SelectNext,
+-        KeyCode::Char('j') => Message::SelectNext,
+-        KeyCode::Up => Message::SelectPrev,
+-        KeyCode::Char('k') => Message::SelectPrev,
+-        KeyCode::Enter => Message::CommitSelected,
+-        _ => Message::None,
++fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreenState) -> Message {
++    match state.mode {
++        Mode::List => match event.code {
++            KeyCode::Down => Message::SelectNext,
++            KeyCode::Char('j') => Message::SelectNext,
++            KeyCode::Up => Message::SelectPrev,
++            KeyCode::Char('k') => Message::SelectPrev,
++            KeyCode::Enter => Message::CommitSelected,
++            _ => Message::None,
++        },
++        Mode::Detail => match event.code {
++            KeyCode::Esc => Message::CommitDetailClosed,
++            _ => Message::None,
++        },
+     }
+ }
+diff --git a/src/update.rs b/src/update.rs
+index a590b37..b862239 100644
+--- a/src/update.rs
++++ b/src/update.rs
+@@ -13,7 +13,7 @@ use crate::{
+     git::{model::RepositoryState, runner},
+     message::Message,
+     ui::model::{
+-        BranchDialogState, CommandDialogState, CommitDetail, CommitDialogState, Dialog, Focus,
++        BranchDialogState, CommandDialogState, CommitDetail, CommitDialogState, Dialog, Mode,
+         OperationLogKind, ProgressDialogState, Screen,
+     },
+ };
+@@ -35,6 +35,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
+         Message::SelectPrev => select_prev(app),
+         Message::CommitSelected => select_commit(app),
+         Message::CommitDetailFetched(cd) => set_commit_detail(app, cd),
++        Message::CommitDetailClosed => close_commit_detail(app),
+         _ => {}
+     };
+     Ok(())
+"
+        .to_string();
+        let commit = Commit {
+            hash: "369c43fd16fd6336ab8e582e81484b7d89214010".to_string(),
+            parents: vec![],
+            author: "Code Author".to_string(),
+            time: "2026-08-15T17:22:18+09:00".to_string(),
+            message: "feat: show more details in commit log".to_string(),
+        };
+        let commit_detail = parser::parse_diff(&output).expect("failed parse commit detail");
+        let cnt = calc_commit_detail_row(&commit_detail);
+        let len = log::create_commit_detail(&commit_detail, &commit).len();
+        assert_eq!(cnt, len);
     }
 }

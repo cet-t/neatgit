@@ -65,8 +65,15 @@ impl ListSelection {
 pub struct LogScreenState {
     pub selection: ListSelection,
     pub mode: Mode,
-    pub detail_scroll: usize,
+    pub detail_scroll: ListSelection,
+    pub detail_len: usize,
     pub commit_detail: Option<CommitDetail>,
+}
+
+impl LogScreenState {
+    pub fn set_detail_len(&mut self, length: usize) {
+        self.detail_len = length;
+    }
 }
 
 #[derive(Debug, PartialEq, Default)]
