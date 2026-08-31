@@ -193,6 +193,12 @@ fn select_commit(app: &mut Application) {
 
 /// 取得したコミット詳細をセット
 fn set_commit_detail(app: &mut Application, commit_detail: CommitDetail) {
+    let commit = &app.app_state.repo_state.commits[app
+        .app_state
+        .ui_state
+        .log_screen_state
+        .selection
+        .selected_index];
     // カーソル位置のリセット
     app.app_state
         .ui_state
@@ -203,7 +209,7 @@ fn set_commit_detail(app: &mut Application, commit_detail: CommitDetail) {
     app.app_state
         .ui_state
         .log_screen_state
-        .set_detail_len(calc_commit_detail_row(&commit_detail));
+        .set_detail_len(calc_commit_detail_row(&commit_detail, commit));
     app.app_state.ui_state.log_screen_state.mode = Mode::Detail;
     app.app_state.ui_state.log_screen_state.commit_detail = Some(commit_detail);
     app.app_state.ui_state.dialog = None;

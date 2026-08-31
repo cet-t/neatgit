@@ -251,19 +251,28 @@ pub fn parse_diff(output: &str) -> Result<CommitDetail> {
                         .to_string();
                 }
 
-                if line.starts_with("Message") {
-                    commit_detail.message = line
-                        .strip_prefix("Message:")
+                if line.starts_with("Subject:") {
+                    commit_detail.message.subject = line
+                        .strip_prefix("Subject:")
                         .ok_or_eyre("failed parse message of commit")?
                         .trim()
                         .to_string();
                 }
 
+                if line.starts_with("Message-body:") {
+                    state = State::Message;
+                }
+            }
+            State::Message => {
                 // numstatの行が来たときの処理
                 if is_numstat_line(line) {
-                    // MetaData解析の終了
+                    // Message-bodyの解析の終了
+                    // numstat解析直前の空行を削除する
+                    commit_detail.message.bodys.pop();
                     state = State::NumSta;
                     commit_detail.stats.push(parse_stat(line)?);
+                } else {
+                    commit_detail.message.bodys.push(line.into());
                 }
             }
             State::NumSta => {
@@ -400,6 +409,7 @@ fn is_numstat_line(line: &str) -> bool {
 #[derive(Debug, PartialEq)]
 enum State {
     MetaData,
+    Message,
     NumSta,
     File,
     Hunk,
@@ -656,7 +666,12 @@ Commit:369c43fd16fd6336ab8e582e81484b7d89214010
 Author:Code Author
 Email:sample@example.com
 Date:2026-08-15T17:22:18+09:00
-Message:feat: show more details in commit log
+Subject:feat: show more details in commit log
+Message-body:
+- 各画面の状態のモデル作成
+- Config作成
+- ダイアログの状態モデル作成
+
 
 15\t9\tsrc/input.rs
 2\t0\tsrc/message.rs
@@ -734,6 +749,13 @@ index a590b37..b862239 100644
         assert_eq!(detail.author, "Code Author");
         assert_eq!(detail.email, "sample@example.com");
         assert_eq!(detail.date, "2026-08-15T17:22:18+09:00");
+        assert_eq!(
+            detail.message.subject,
+            "feat: show more details in commit log"
+        );
+        assert_eq!(detail.message.bodys[0], "- 各画面の状態のモデル作成");
+        assert_eq!(detail.message.bodys[3], "");
+        assert_eq!(detail.message.bodys.len(), 4);
 
         assert_eq!(detail.stats.len(), 5);
         assert_eq!(detail.stats[0].name, "src/input.rs");
