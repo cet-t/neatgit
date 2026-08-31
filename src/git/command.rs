@@ -35,7 +35,7 @@ pub fn status(path: &PathBuf) -> Result<String> {
 
 /// Log取得
 pub fn log(path: &PathBuf) -> Result<String> {
-    execute_string(path, "git", &["log", "--pretty=format:%H|%P|%an|%ad|%s"])
+    execute_string(path, "git", &["log", "--pretty=format:%H|%P|%an|%as|%s"])
 }
 
 /// Branch取得
@@ -88,7 +88,7 @@ pub fn show_commit(path: &PathBuf, commit_hash: &str) -> Result<String> {
             "--no-color",
             "--numstat",
             "-p",
-            "--format=format:'Author:%an%nEmail:%ae%nDate:%aI%nMessage:%s'",
+            "--format=format:'%nCommit:%H%nAuthor:%an%nEmail:%ae%nDate:%ad%nSubject:%s%nMessage-body:%n%b'",
             commit_hash,
         ],
     )

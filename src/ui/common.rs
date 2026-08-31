@@ -7,7 +7,7 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
-    git::model::{CommitDetail, DiffStat},
+    git::model::{Commit, CommitDetail, DiffStat},
     ui::model::StatLine,
 };
 
@@ -108,8 +108,10 @@ pub fn create_stat_summary(stats: &Vec<DiffStat>) -> Line<'static> {
 }
 
 /// コミット詳細表示行の計算
-pub fn calc_commit_detail_row(commit_detail: &CommitDetail) -> usize {
-    let header_len = 6;
+pub fn calc_commit_detail_row(commit_detail: &CommitDetail, commit: &Commit) -> usize {
+    let is_marge = commit.parents.len() > 1;
+    let header_len = if is_marge { 8 } else { 7 };
+    let message_body_len = commit_detail.message.bodys.len();
     let stat_len = &commit_detail.stats.len() + 2;
     let file_cnt = &commit_detail.files.len();
     let hunk_header_cnt = &commit_detail
@@ -127,7 +129,7 @@ pub fn calc_commit_detail_row(commit_detail: &CommitDetail) -> usize {
                 .sum::<usize>()
         })
         .sum();
-    let total = header_len + stat_len + file_cnt + hunk_header_cnt + total_hunks;
+    let total = header_len + message_body_len + stat_len + file_cnt + hunk_header_cnt + total_hunks;
     total
 }
 
@@ -186,7 +188,12 @@ Commit:369c43fd16fd6336ab8e582e81484b7d89214010
 Author:Code Author
 Email:sample@example.com
 Date:2026-08-15T17:22:18+09:00
-Message:feat: show more details in commit log
+Subject:feat: show more details in commit log
+Message-body:
+- 各画面の状態のモデル作成
+- Config作成
+- ダイアログの状態モデル作成
+
 
 15\t9\tsrc/input.rs
 2\t0\tsrc/message.rs
@@ -260,13 +267,13 @@ index a590b37..b862239 100644
         .to_string();
         let commit = Commit {
             hash: "369c43fd16fd6336ab8e582e81484b7d89214010".to_string(),
-            parents: vec![],
+            parents: vec!["369c43fd16fd6336ab8e582e81484b7d89214010".to_string()],
             author: "Code Author".to_string(),
             time: "2026-08-15T17:22:18+09:00".to_string(),
             message: "feat: show more details in commit log".to_string(),
         };
         let commit_detail = parser::parse_diff(&output).expect("failed parse commit detail");
-        let cnt = calc_commit_detail_row(&commit_detail);
+        let cnt = calc_commit_detail_row(&commit_detail, &commit);
         let len = log::create_commit_detail(&commit_detail, &commit).len();
         assert_eq!(cnt, len);
     }

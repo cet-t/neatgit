@@ -129,8 +129,31 @@ fn create_hunk_header(header: &HunkHeader) -> Line<'_> {
 fn create_commit_list(commits: &Vec<Commit>) -> Vec<ListItem<'_>> {
     commits
         .iter()
-        .map(|x| ListItem::from(&x.message as &str))
+        .map(|x| ListItem::from(Line::from(create_commit_line(x))))
         .collect()
+}
+
+/// コミットの表示行を作成
+fn create_commit_line<'a>(commit: &'a Commit) -> Vec<Span<'a>> {
+    let vec: Vec<Span<'_>> = vec![
+        Span::from(&commit.hash[..8]).blue(),
+        Span::from(" "),
+        Span::from(&commit.time).yellow(),
+        Span::from(" "),
+        Span::from(&commit.author),
+        Span::from(" "),
+        Span::from(&commit.message),
+    ];
+    vec
+}
+
+/// Mergeコミットの場合の詳細表示へ表示行を作成
+fn create_marge_line<'a>(commit: &'a Commit) -> Vec<Span<'a>> {
+    let mut vec = vec![Span::from("Merge:")];
+    for hash in &commit.parents {
+        vec.push(Span::from(format!(" {}", &hash[..8])));
+    }
+    vec
 }
 
 fn create_hunk_lines<'a>(hunk: &'a Hunk) -> Vec<Line<'a>> {
@@ -195,18 +218,38 @@ pub fn create_commit_detail<'a>(
     // Margeコミットか判定
     // 判定基準：親コミットを2以上持つこと
     let is_marge = commit.parents.len() > 1;
-    let mut lines: Vec<Line<'_>> = vec![
-        Line::from(format!("commit {}", &commit.hash)).yellow(),
-        Line::from(format!(
-            "Author: {} <{}>",
-            &commit.author, &commit_detail.email
-        ))
-        .white(),
-        Line::from(""),
-        Line::from(format!("    {}", &commit.message)).white(),
-        Line::from(""),
-    ];
+    let mut lines: Vec<Line<'_>> = if is_marge {
+        vec![
+            Line::from(format!("commit {}", &commit_detail.hash)).yellow(),
+            Line::from(create_marge_line(commit)),
+            Line::from(format!(
+                "Author: {} <{}>",
+                &commit_detail.author, &commit_detail.email
+            ))
+            .white(),
+            Line::from(format!("Date:   {}", &commit_detail.date)),
+            Line::from(""),
+            Line::from(format!("    {}", &commit_detail.message.subject)).white(),
+        ]
+    } else {
+        vec![
+            Line::from(format!("commit {}", &commit_detail.hash)).yellow(),
+            Line::from(format!(
+                "Author: {} <{}>",
+                &commit_detail.author, &commit_detail.email
+            ))
+            .white(),
+            Line::from(format!("Date:   {}", &commit_detail.date)),
+            Line::from(""),
+            Line::from(format!("    {}", &commit_detail.message.subject)).white(),
+        ]
+    };
 
+    for body in &commit_detail.message.bodys {
+        lines.push(Line::from(format!("    {}", body)));
+    }
+
+    lines.push(Line::from(Span::from("")));
     lines.push(Line::from(Span::from("---")));
 
     for stat in calc_stat_bar(&commit_detail.stats) {
