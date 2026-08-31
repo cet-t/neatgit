@@ -33,9 +33,15 @@ pub struct CommitDetail {
     pub author: String,
     pub email: String,
     pub date: String,
-    pub message: String,
+    pub message: CommitMessage,
     pub stats: Vec<DiffStat>,
     pub files: Vec<DiffFile>,
+}
+
+#[derive(Debug, Default)]
+pub struct CommitMessage {
+    pub subject: String,
+    pub bodys: Vec<String>,
 }
 
 #[derive(Debug)]

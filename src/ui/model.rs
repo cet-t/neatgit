@@ -1,4 +1,4 @@
-use crate::git::model::{CommitDetail};
+use crate::git::model::CommitDetail;
 
 // UIの状態を保持する構造体
 #[derive(Debug, Default)]
@@ -65,8 +65,15 @@ impl ListSelection {
 pub struct LogScreenState {
     pub selection: ListSelection,
     pub mode: Mode,
-    pub detail_scroll: usize,
+    pub detail_scroll: ListSelection,
+    pub detail_len: usize,
     pub commit_detail: Option<CommitDetail>,
+}
+
+impl LogScreenState {
+    pub fn set_detail_len(&mut self, length: usize) {
+        self.detail_len = length;
+    }
 }
 
 #[derive(Debug, PartialEq, Default)]
@@ -154,6 +161,17 @@ pub enum OperationLogKind {
     Normal,
     Error,
     Alert,
+}
+
+/// StatBar表示用の行モデル
+#[derive(Debug)]
+pub struct StatLine {
+    pub file_name: String,
+    pub name_padding: usize,
+    pub changes_padding: usize,
+    pub add: usize,
+    pub del: usize,
+    pub total: usize,
 }
 
 #[cfg(test)]

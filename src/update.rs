@@ -15,9 +15,12 @@ use crate::{
         runner,
     },
     message::Message,
-    ui::model::{
-        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Mode, OperationLogKind,
-        ProgressDialogState, Screen,
+    ui::{
+        common::calc_commit_detail_row,
+        model::{
+            BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Mode,
+            OperationLogKind, ProgressDialogState, Screen,
+        },
     },
 };
 
@@ -129,7 +132,14 @@ fn select_next(app: &mut Application) {
                     .selection
                     .select_next(item_count);
             }
-            _ => {}
+            Mode::Detail => {
+                let item_count = app.app_state.ui_state.log_screen_state.detail_len;
+                app.app_state
+                    .ui_state
+                    .log_screen_state
+                    .detail_scroll
+                    .select_next(item_count);
+            }
         },
         Screen::File => {}
         Screen::Branch => {}
@@ -148,7 +158,13 @@ fn select_prev(app: &mut Application) {
                     .selection
                     .select_prev();
             }
-            _ => {}
+            Mode::Detail => {
+                app.app_state
+                    .ui_state
+                    .log_screen_state
+                    .detail_scroll
+                    .select_prev();
+            }
         },
         Screen::File => {}
         Screen::Branch => {}
@@ -177,6 +193,23 @@ fn select_commit(app: &mut Application) {
 
 /// 取得したコミット詳細をセット
 fn set_commit_detail(app: &mut Application, commit_detail: CommitDetail) {
+    let commit = &app.app_state.repo_state.commits[app
+        .app_state
+        .ui_state
+        .log_screen_state
+        .selection
+        .selected_index];
+    // カーソル位置のリセット
+    app.app_state
+        .ui_state
+        .log_screen_state
+        .detail_scroll
+        .selected_index = 0;
+    // 表示行数を設定する
+    app.app_state
+        .ui_state
+        .log_screen_state
+        .set_detail_len(calc_commit_detail_row(&commit_detail, commit));
     app.app_state.ui_state.log_screen_state.mode = Mode::Detail;
     app.app_state.ui_state.log_screen_state.commit_detail = Some(commit_detail);
     app.app_state.ui_state.dialog = None;

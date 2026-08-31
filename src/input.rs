@@ -110,6 +110,10 @@ fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreen
         },
         Mode::Detail => match event.code {
             KeyCode::Esc => Message::CommitDetailClosed,
+            KeyCode::Down => Message::SelectNext,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Up => Message::SelectPrev,
+            KeyCode::Char('k') => Message::SelectPrev,
             _ => Message::None,
         },
     }

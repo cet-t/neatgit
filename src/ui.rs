@@ -9,6 +9,7 @@ use ratatui::{
 use crate::{app::Application, ui::model::Screen};
 
 pub mod branch;
+pub mod common;
 pub mod dialog;
 pub mod file;
 pub mod footer;
