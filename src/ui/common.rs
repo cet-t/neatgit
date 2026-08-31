@@ -14,7 +14,7 @@ use crate::{
 const MAX_GRAPH_WIDTH: usize = 50; // スタットグラフの最大表示幅
 
 /// スタットバー表示の計算
-pub fn calc_stat_bar(diff_stats: &Vec<DiffStat>) -> Vec<StatLine> {
+pub fn calc_stat_bar(diff_stats: &[DiffStat]) -> Vec<StatLine> {
     // 最大変更量の計算
     let max_changes = diff_stats
         .iter()
@@ -47,21 +47,13 @@ pub fn calc_stat_bar(diff_stats: &Vec<DiffStat>) -> Vec<StatLine> {
         .map(|stat| {
             let total = stat.add.unwrap_or(0) + stat.delete.unwrap_or(0);
             let add = if total > MAX_GRAPH_WIDTH {
-                if max_changes != 0 {
-                    stat.add.unwrap_or(0) * MAX_GRAPH_WIDTH / max_changes
-                } else {
-                    0
-                }
+                (stat.add.unwrap_or(0) * MAX_GRAPH_WIDTH).checked_div(max_changes).unwrap_or(0)
             } else {
                 stat.add.unwrap_or(0)
             };
 
             let del = if total > MAX_GRAPH_WIDTH {
-                if max_changes != 0 {
-                    stat.delete.unwrap_or(0) * MAX_GRAPH_WIDTH / max_changes
-                } else {
-                    0
-                }
+                (stat.delete.unwrap_or(0) * MAX_GRAPH_WIDTH).checked_div(max_changes).unwrap_or(0)
             } else {
                 stat.delete.unwrap_or(0)
             };
@@ -87,7 +79,7 @@ pub fn create_stat_line(stat: &StatLine) -> Vec<Span<'static>> {
     vec![
         Span::from(stat.file_name.clone()).blue(),
         Span::from(" ".repeat(stat.name_padding)),
-        Span::from(format!(" | ")),
+        Span::from(" | ".to_string()),
         Span::from(" ".repeat(stat.changes_padding)),
         Span::from(stat.total.to_string()),
         Span::from(" "),
@@ -97,7 +89,7 @@ pub fn create_stat_line(stat: &StatLine) -> Vec<Span<'static>> {
 }
 
 /// スタットサマリーの作成
-pub fn create_stat_summary(stats: &Vec<DiffStat>) -> Line<'static> {
+pub fn create_stat_summary(stats: &[DiffStat]) -> Line<'static> {
     let file_cnt = stats.len();
     let add_sum: usize = stats.iter().map(|stat| stat.add.unwrap_or(0)).sum();
     let del_sum: usize = stats.iter().map(|stat| stat.delete.unwrap_or(0)).sum();
@@ -129,8 +121,8 @@ pub fn calc_commit_detail_row(commit_detail: &CommitDetail, commit: &Commit) -> 
                 .sum::<usize>()
         })
         .sum();
-    let total = header_len + message_body_len + stat_len + file_cnt + hunk_header_cnt + total_hunks;
-    total
+    
+    header_len + message_body_len + stat_len + file_cnt + hunk_header_cnt + total_hunks
 }
 
 #[cfg(test)]

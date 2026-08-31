@@ -6,17 +6,17 @@ use ratatui::{
     style::{Style, Stylize},
     text::{Line, Span},
     widgets::{
-        Block, BorderType, List, ListItem, ListState, Paragraph, Scrollbar, ScrollbarOrientation,
+        Block, BorderType, List, ListItem, ListState, Scrollbar, ScrollbarOrientation,
         ScrollbarState,
     },
 };
 
 use crate::{
     app::Application,
-    git::model::{Commit, CommitDetail, DiffFile, DiffLineKind, DiffStat, Hunk, HunkHeader},
+    git::model::{Commit, CommitDetail, DiffFile, DiffLineKind, Hunk, HunkHeader},
     ui::{
         common::{calc_stat_bar, create_stat_line, create_stat_summary},
-        model::{Mode, StatLine},
+        model::Mode,
     },
 };
 
@@ -75,10 +75,7 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
             );
 
             let commit = &app.app_state.repo_state.commits[screen_state.selection.selected_index];
-            let detail_lines = match screen_state.commit_detail.as_ref() {
-                Some(d) => Some(create_commit_detail(d, &commit)),
-                None => None,
-            };
+            let detail_lines = screen_state.commit_detail.as_ref().map(|d| create_commit_detail(d, commit));
             let line_detail_pane = match detail_lines {
                 Some(lines) => List::new(lines)
                     .block(Block::bordered().border_type(BorderType::Rounded).green())
@@ -126,7 +123,7 @@ fn create_hunk_header(header: &HunkHeader) -> Line<'_> {
 }
 
 /// CommitsからList表示用のListItemの配列を作成
-fn create_commit_list(commits: &Vec<Commit>) -> Vec<ListItem<'_>> {
+fn create_commit_list(commits: &[Commit]) -> Vec<ListItem<'_>> {
     commits
         .iter()
         .map(|x| ListItem::from(Line::from(create_commit_line(x))))
