@@ -7,6 +7,9 @@ use std::{
 
 use color_eyre::eyre::{Ok, Result, bail};
 
+// NOTE
+// このコマンドはgitコマンドしか使わないのでgit用に抽象化を検討する
+
 /// コマンド実行用の抽象関数
 fn execute_output(path: &PathBuf, command: &str, args: &[&str]) -> Result<Output> {
     let output = Command::new(command)
@@ -92,4 +95,12 @@ pub fn show_commit(path: &PathBuf, commit_hash: &str) -> Result<String> {
             commit_hash,
         ],
     )
+}
+
+pub fn show_diff(path: &PathBuf) -> Result<String> {
+    execute_string(path, "git", &["diff", "--no-color"])
+}
+
+pub fn show_staged_diff(path: &PathBuf) -> Result<String> {
+    execute_string(path, "git", &["diff", "--no-color", "--cached"])
 }

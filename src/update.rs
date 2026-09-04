@@ -11,15 +11,15 @@ use color_eyre::eyre::Result;
 use crate::{
     app::Application,
     git::{
-        model::{CommitDetail, RepositoryState},
+        model::{CommitDetail, DiffFile, RepositoryState},
         runner,
     },
     message::Message,
     ui::{
         common::calc_commit_detail_row,
         model::{
-            BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Mode,
-            OperationLogKind, ProgressDialogState, Screen,
+            BranchDialogState, CommandDialogState, CommitDialogState, Dialog, FileScreenFocus,
+            Mode, OperationLogKind, ProgressDialogState, Screen,
         },
     },
 };
@@ -42,86 +42,106 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::CommitSelected => select_commit(app),
         Message::CommitDetailFetched(cd) => set_commit_detail(app, cd),
         Message::CommitDetailClosed => close_commit_detail(app),
-        _ => {}
-    };
-    Ok(())
+        Message::FileDiffFetched(files) => set_file_diff(app, files),
+        Message::StagedFileDiffFetched(files) => set_staged_file_diff(app, files),
+        _ => Ok(()),
+    }
 }
 
 /// アプリケーションの終了処理
-fn quit(app: &mut Application) {
+fn quit(app: &mut Application) -> Result<()> {
     app.app_state.is_quit = true;
+    Ok(())
 }
 
 /// Git処理の正常完了
-fn finish_git(state: RepositoryState, app: &mut Application) {
+fn finish_git(state: RepositoryState, app: &mut Application) -> Result<()> {
     app.app_state.repo_state = state;
     app.app_state.ui_state.dialog = None;
     app.app_state.ui_state.add_log(
         "Git command executed successfully",
         OperationLogKind::Normal,
     );
+    Ok(())
 }
 
 /// Git処理の失敗
-fn fail_git(err: color_eyre::eyre::Error, app: &mut Application) {
+fn fail_git(err: color_eyre::eyre::Error, app: &mut Application) -> Result<()> {
     app.app_state.ui_state.dialog = None;
     app.app_state
         .ui_state
         .add_log(format!("Git error: {}", err), OperationLogKind::Error);
+    Ok(())
 }
 
 /// AppStateのリロード処理
-fn reload(app: &mut Application) {
+fn reload(app: &mut Application) -> Result<()> {
     if !matches!(app.app_state.ui_state.dialog, Some(Dialog::Progress(_))) {
         let state = ProgressDialogState {
             text: "Reloading Git Status...".to_string(),
         };
         app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
         runner::exec_refresh_repository_state(app.git_service.clone(), app.sender.clone());
-    }
+    };
+    Ok(())
 }
 
 /// Git fetch処理
-fn fetch(app: &mut Application) {
+fn fetch(app: &mut Application) -> Result<()> {
     if !matches!(app.app_state.ui_state.dialog, Some(Dialog::Progress(_))) {
         let state = ProgressDialogState {
             text: "Fetching...".to_string(),
         };
         app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
         runner::exec_fetch(app.git_service.clone(), app.sender.clone());
-    }
+    };
+    Ok(())
 }
 
 /// ダイアログを閉じる
-fn close_dialog(app: &mut Application) {
+fn close_dialog(app: &mut Application) -> Result<()> {
     app.app_state.ui_state.dialog = None;
+    Ok(())
 }
 
 /// スクリーン遷移
-fn navigate_to(screen: Screen, app: &mut Application) {
+fn navigate_to(screen: Screen, app: &mut Application) -> Result<()> {
     app.app_state.ui_state.current_screen = screen;
+    if screen == Screen::File {
+        // TODO: Fileスクリーンへ遷移の場合は選択されているファイルのdiffを読み込み
+        // staged_fileとunstaged_fileがどちらも空の場合は読み込む
+        if !app.app_state.repo_state.files.is_empty() {
+            // TODO: Git実行中のため排他的な実装とする
+            runner::exec_get_file_diff(app.git_service.clone(), app.sender.clone());
+            runner::exec_get_staged_file_diff(app.git_service.clone(), app.sender.clone());
+        }
+    }
+    Ok(())
 }
 
 /// コマンドパレットを開く
-fn open_command_palette(app: &mut Application) {
+fn open_command_palette(app: &mut Application) -> Result<()> {
     let state = CommandDialogState {};
     app.app_state.ui_state.dialog = Some(Dialog::CommandPalette(state));
+    Ok(())
 }
 
 /// Branch作成ダイアログを開く
-fn open_branch_create_dialog(app: &mut Application) {
+fn open_branch_create_dialog(app: &mut Application) -> Result<()> {
     let state = BranchDialogState {};
     app.app_state.ui_state.dialog = Some(Dialog::BranchCreate(state));
+    Ok(())
 }
 
 /// Commitダイアログを開く
-fn open_commit_dialog(app: &mut Application) {
+fn open_commit_dialog(app: &mut Application) -> Result<()> {
     let state = CommitDialogState {};
     app.app_state.ui_state.dialog = Some(Dialog::Commit(state));
+    Ok(())
 }
 
 /// 選択カーソルを次へ
-fn select_next(app: &mut Application) {
+fn select_next(app: &mut Application) -> Result<()> {
     match &app.app_state.ui_state.current_screen {
         Screen::Log => match app.app_state.ui_state.log_screen_state.mode {
             Mode::List => {
@@ -141,14 +161,27 @@ fn select_next(app: &mut Application) {
                     .select_next(item_count);
             }
         },
-        Screen::File => {}
+        Screen::File => match app.app_state.ui_state.file_screen_state.focus {
+            FileScreenFocus::Left => {
+                let cnt = app.app_state.repo_state.files.len();
+                app.app_state
+                    .ui_state
+                    .file_screen_state
+                    .file_select
+                    .select_next(cnt);
+                // TODO: 次のファイルのdiffを読みこみ
+            }
+            FileScreenFocus::RightTop => {}
+            FileScreenFocus::RightBottom => {}
+        },
         Screen::Branch => {}
         Screen::Stash => {}
-    }
+    };
+    Ok(())
 }
 
 /// 選択カーソルを前へ
-fn select_prev(app: &mut Application) {
+fn select_prev(app: &mut Application) -> Result<()> {
     match &app.app_state.ui_state.current_screen {
         Screen::Log => match app.app_state.ui_state.log_screen_state.mode {
             Mode::List => {
@@ -166,14 +199,25 @@ fn select_prev(app: &mut Application) {
                     .select_prev();
             }
         },
-        Screen::File => {}
+        Screen::File => match app.app_state.ui_state.file_screen_state.focus {
+            FileScreenFocus::Left => {
+                app.app_state
+                    .ui_state
+                    .file_screen_state
+                    .file_select
+                    .select_prev();
+                // TODO: 前のファイルのdiffを読みこみ
+            }
+            _ => {}
+        },
         Screen::Branch => {}
         Screen::Stash => {}
-    }
+    };
+    Ok(())
 }
 
 /// コミットを選択する
-fn select_commit(app: &mut Application) {
+fn select_commit(app: &mut Application) -> Result<()> {
     // 選択されているコミットの詳細を取得する
     app.app_state.ui_state.dialog = Some(Dialog::Progress(ProgressDialogState {
         text: "Fetching Commit Deteil...".to_string(),
@@ -189,10 +233,11 @@ fn select_commit(app: &mut Application) {
         app.sender.clone(),
         &app.app_state.repo_state.commits[index].hash,
     );
+    Ok(())
 }
 
 /// 取得したコミット詳細をセット
-fn set_commit_detail(app: &mut Application, commit_detail: CommitDetail) {
+fn set_commit_detail(app: &mut Application, commit_detail: CommitDetail) -> Result<()> {
     let commit = &app.app_state.repo_state.commits[app
         .app_state
         .ui_state
@@ -213,10 +258,22 @@ fn set_commit_detail(app: &mut Application, commit_detail: CommitDetail) {
     app.app_state.ui_state.log_screen_state.mode = Mode::Detail;
     app.app_state.ui_state.log_screen_state.commit_detail = Some(commit_detail);
     app.app_state.ui_state.dialog = None;
+    Ok(())
 }
 
-fn close_commit_detail(app: &mut Application) {
-    app.app_state.ui_state.log_screen_state.mode = Mode::List
+fn close_commit_detail(app: &mut Application) -> Result<()> {
+    app.app_state.ui_state.log_screen_state.mode = Mode::List;
+    Ok(())
+}
+
+fn set_file_diff(app: &mut Application, files: Vec<DiffFile>) -> Result<()> {
+    app.app_state.ui_state.file_screen_state.unstaged_diff_file = files;
+    Ok(())
+}
+
+fn set_staged_file_diff(app: &mut Application, files: Vec<DiffFile>) -> Result<()> {
+    app.app_state.ui_state.file_screen_state.staged_diff_file = files;
+    Ok(())
 }
 
 #[cfg(test)]

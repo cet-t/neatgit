@@ -1,4 +1,4 @@
-use crate::git::model::CommitDetail;
+use crate::git::model::{CommitDetail, DiffFile};
 
 // UIの状態を保持する構造体
 #[derive(Debug, Default)]
@@ -83,11 +83,23 @@ pub enum Mode {
     Detail,
 }
 
+#[derive(Debug, PartialEq, Default)]
+pub enum FileScreenFocus {
+    #[default]
+    Left,
+    RightTop,
+    RightBottom,
+}
+
 #[derive(Debug, Default)]
 pub struct FileScreenState {
     pub selection: ListSelection,
-    pub focus: Focus,
-    pub detail_scroll: usize,
+    pub focus: FileScreenFocus,
+    pub file_select: ListSelection,
+    pub unstaged_diff_scroll: usize,
+    pub staged_diff_scroll: usize,
+    pub unstaged_diff_file: Vec<DiffFile>,
+    pub staged_diff_file: Vec<DiffFile>,
 }
 
 #[derive(Debug, Default)]

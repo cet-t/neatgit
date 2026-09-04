@@ -284,105 +284,16 @@ pub fn parse_diff(output: &str) -> Result<CommitDetail> {
                 }
             }
             State::File => {
-                if line.starts_with("@@ ") {
-                    state = State::Hunk;
-                    // Hunkヘッダーの解析
-                    current_hunk = Some(Hunk::new(parse_hunk_header(line)?));
-                } else if line.starts_with("index ") {
-                    current_file.as_mut().ok_or_eyre("")?.index = line
-                        .strip_prefix("index ")
-                        .ok_or_eyre("failed parse hunk index")?
-                        .to_string();
-                } else if line.starts_with("--- ") {
-                    if line
-                        .strip_prefix("--- ")
-                        .ok_or_eyre("failed parse hunk old file name")?
-                        == "/dev/null"
-                    {
-                        current_file.as_mut().ok_or_eyre("")?.old_name = None;
-                    } else {
-                        current_file.as_mut().ok_or_eyre("")?.old_name = Some(
-                            line.strip_prefix("--- a/")
-                                .ok_or_eyre("faild parse hunk old file name")?
-                                .to_string(),
-                        );
-                    }
-                } else if line.starts_with("+++ ") {
-                    if line
-                        .strip_prefix("+++ ")
-                        .ok_or_eyre("failed parse hunk new file name")?
-                        == "/dev/null"
-                    {
-                        current_file.as_mut().ok_or_eyre("")?.new_name = None;
-                    } else {
-                        current_file.as_mut().ok_or_eyre("")?.new_name = Some(
-                            line.strip_prefix("+++ b/")
-                                .ok_or_eyre("faild parse hunk new file name")?
-                                .to_string(),
-                        );
-                    }
-                }
+                let _ = parse_diff_file(line, &mut state, &mut current_file, &mut current_hunk);
             }
             State::Hunk => {
-                if line.starts_with("@@ ") {
-                    // 次のHunkへ移項: 現在のHunkは手放す
-                    if let Some(hunk) = current_hunk.take() {
-                        current_file.as_mut().ok_or_eyre("")?.hunks.push(hunk);
-                    }
-                    // 新規のHunkを生成
-                    current_hunk = Some(Hunk::new(parse_hunk_header(line)?))
-                } else if line.starts_with("diff --git ") {
-                    state = State::File;
-                    // 既に作成されているHunkのプッシュ
-                    if let Some(hunk) = current_hunk.take() {
-                        current_file
-                            .as_mut()
-                            .ok_or_eyre("failed get current_file")?
-                            .hunks
-                            .push(hunk);
-                    }
-                    // 既に作成されているDiffFileのプッシュ
-                    if let Some(file) = current_file.take() {
-                        commit_detail.files.push(file);
-                    }
-
-                    current_file = Some(DiffFile::default());
-                } else {
-                    // 通常のHunk解析
-                    match line.as_bytes().first() {
-                        Some(b'+') => {
-                            current_hunk
-                                .as_mut()
-                                .ok_or_eyre("failed get current hunk")?
-                                .lines
-                                .push(DiffLine {
-                                    kind: DiffLineKind::Add,
-                                    text: line.to_string(),
-                                });
-                        }
-                        Some(b'-') => {
-                            current_hunk
-                                .as_mut()
-                                .ok_or_eyre("failed get current hunk")?
-                                .lines
-                                .push(DiffLine {
-                                    kind: DiffLineKind::Delete,
-                                    text: line.to_string(),
-                                });
-                        }
-                        Some(b' ') => {
-                            current_hunk
-                                .as_mut()
-                                .ok_or_eyre("failed get current hunk")?
-                                .lines
-                                .push(DiffLine {
-                                    kind: DiffLineKind::Context,
-                                    text: line.to_string(),
-                                });
-                        }
-                        _ => {}
-                    }
-                }
+                let _ = parse_hunk(
+                    line,
+                    &mut state,
+                    &mut current_file,
+                    &mut current_hunk,
+                    &mut commit_detail,
+                );
             }
         }
     }
@@ -396,6 +307,43 @@ pub fn parse_diff(output: &str) -> Result<CommitDetail> {
     }
 
     Ok(commit_detail)
+}
+
+/// ファイル画面用の解析
+pub fn parse_patch(output: &str) -> Result<Vec<DiffFile>> {
+    let mut state = State::File;
+    let mut files: Vec<DiffFile> = vec![];
+    let mut current_file: Option<DiffFile> = Some(DiffFile::default());
+    let mut current_hunk: Option<Hunk> = None;
+    for line in output.lines() {
+        match state {
+            State::File => {
+                let _ = parse_diff_file(line, &mut state, &mut current_file, &mut current_hunk);
+            }
+            State::Hunk => {
+                let _ = parse_diff_hunk(
+                    line,
+                    &mut state,
+                    &mut current_file,
+                    &mut current_hunk,
+                    &mut files,
+                );
+            }
+            _ => {}
+        };
+    }
+    if let Some(hunk) = current_hunk.take() {
+        current_file
+            .as_mut()
+            .ok_or_eyre("failed unwrap current_file")?
+            .hunks
+            .push(hunk);
+    }
+
+    if let Some(file) = current_file.take() {
+        files.push(file);
+    }
+    Ok(files)
 }
 
 fn is_numstat_line(line: &str) -> bool {
@@ -413,6 +361,193 @@ enum State {
     NumSta,
     File,
     Hunk,
+}
+
+fn parse_diff_file(
+    line: &str,
+    state: &mut State,
+    current_file: &mut Option<DiffFile>,
+    current_hunk: &mut Option<Hunk>,
+) -> Result<()> {
+    if line.starts_with("@@ ") {
+        *state = State::Hunk;
+        // Hunkヘッダーの解析
+        *current_hunk = Some(Hunk::new(parse_hunk_header(line)?));
+    } else if line.starts_with("index ") {
+        current_file.as_mut().ok_or_eyre("")?.index = line
+            .strip_prefix("index ")
+            .ok_or_eyre("failed parse hunk index")?
+            .to_string();
+    } else if line.starts_with("--- ") {
+        if line
+            .strip_prefix("--- ")
+            .ok_or_eyre("failed parse hunk old file name")?
+            == "/dev/null"
+        {
+            current_file.as_mut().ok_or_eyre("")?.old_name = None;
+        } else {
+            current_file.as_mut().ok_or_eyre("")?.old_name = Some(
+                line.strip_prefix("--- a/")
+                    .ok_or_eyre("faild parse hunk old file name")?
+                    .to_string(),
+            );
+        }
+    } else if line.starts_with("+++ ") {
+        if line
+            .strip_prefix("+++ ")
+            .ok_or_eyre("failed parse hunk new file name")?
+            == "/dev/null"
+        {
+            current_file.as_mut().ok_or_eyre("")?.new_name = None;
+        } else {
+            current_file.as_mut().ok_or_eyre("")?.new_name = Some(
+                line.strip_prefix("+++ b/")
+                    .ok_or_eyre("faild parse hunk new file name")?
+                    .to_string(),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// git showのHunk解析用の関数
+fn parse_hunk(
+    line: &str,
+    state: &mut State,
+    current_file: &mut Option<DiffFile>,
+    current_hunk: &mut Option<Hunk>,
+    commit_detail: &mut CommitDetail,
+) -> Result<()> {
+    if line.starts_with("@@ ") {
+        // 次のHunkへ移項: 現在のHunkは手放す
+        if let Some(hunk) = current_hunk.take() {
+            current_file.as_mut().ok_or_eyre("")?.hunks.push(hunk);
+        }
+        // 新規のHunkを生成
+        *current_hunk = Some(Hunk::new(parse_hunk_header(line)?))
+    } else if line.starts_with("diff --git ") {
+        *state = State::File;
+        // 既に作成されているHunkのプッシュ
+        if let Some(hunk) = current_hunk.take() {
+            current_file
+                .as_mut()
+                .ok_or_eyre("failed get current_file")?
+                .hunks
+                .push(hunk);
+        }
+        // 既に作成されているDiffFileのプッシュ
+        if let Some(file) = current_file.take() {
+            commit_detail.files.push(file);
+        }
+
+        *current_file = Some(DiffFile::default());
+    } else {
+        // 通常のHunk解析
+        match line.as_bytes().first() {
+            Some(b'+') => {
+                current_hunk
+                    .as_mut()
+                    .ok_or_eyre("failed get current hunk")?
+                    .lines
+                    .push(DiffLine {
+                        kind: DiffLineKind::Add,
+                        text: line.to_string(),
+                    });
+            }
+            Some(b'-') => {
+                current_hunk
+                    .as_mut()
+                    .ok_or_eyre("failed get current hunk")?
+                    .lines
+                    .push(DiffLine {
+                        kind: DiffLineKind::Delete,
+                        text: line.to_string(),
+                    });
+            }
+            Some(b' ') => {
+                current_hunk
+                    .as_mut()
+                    .ok_or_eyre("failed get current hunk")?
+                    .lines
+                    .push(DiffLine {
+                        kind: DiffLineKind::Context,
+                        text: line.to_string(),
+                    });
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// File画面用のHunk解析関数
+fn parse_diff_hunk(
+    line: &str,
+    state: &mut State,
+    current_file: &mut Option<DiffFile>,
+    current_hunk: &mut Option<Hunk>,
+    files: &mut Vec<DiffFile>,
+) -> Result<()> {
+    if line.starts_with("@@ ") {
+        // 次のHunkへ移項: 現在のHunkは手放す
+        if let Some(hunk) = current_hunk.take() {
+            current_file.as_mut().ok_or_eyre("")?.hunks.push(hunk);
+        }
+        // 新規のHunkを生成
+        *current_hunk = Some(Hunk::new(parse_hunk_header(line)?))
+    } else if line.starts_with("diff --git ") {
+        *state = State::File;
+        // 既に作成されているHunkのプッシュ
+        if let Some(hunk) = current_hunk.take() {
+            current_file
+                .as_mut()
+                .ok_or_eyre("failed get current_file")?
+                .hunks
+                .push(hunk);
+        }
+        // 既に作成されているDiffFileのプッシュ
+        if let Some(file) = current_file.take() {
+            files.push(file);
+        }
+
+        *current_file = Some(DiffFile::default());
+    } else {
+        // 通常のHunk解析
+        match line.as_bytes().first() {
+            Some(b'+') => {
+                current_hunk
+                    .as_mut()
+                    .ok_or_eyre("failed get current hunk")?
+                    .lines
+                    .push(DiffLine {
+                        kind: DiffLineKind::Add,
+                        text: line.to_string(),
+                    });
+            }
+            Some(b'-') => {
+                current_hunk
+                    .as_mut()
+                    .ok_or_eyre("failed get current hunk")?
+                    .lines
+                    .push(DiffLine {
+                        kind: DiffLineKind::Delete,
+                        text: line.to_string(),
+                    });
+            }
+            Some(b' ') => {
+                current_hunk
+                    .as_mut()
+                    .ok_or_eyre("failed get current hunk")?
+                    .lines
+                    .push(DiffLine {
+                        kind: DiffLineKind::Context,
+                        text: line.to_string(),
+                    });
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// git numstatの解析
@@ -871,5 +1006,59 @@ index a590b37..b862239 100644
         assert!(is_numstat_line(line));
         let line = "src/image.jpeg";
         assert!(!is_numstat_line(line));
+    }
+
+    #[test]
+    fn test_parse_patch() {
+        let output = "\
+diff --git a/src/git/service.rs b/src/git/service.rs
+index 3a293c0..c239e96 100644
+--- a/src/git/service.rs
++++ b/src/git/service.rs
+@@ -5,8 +5,8 @@ use color_eyre::eyre::Result;
+ 
+ use crate::git::{
+     command,
+-    model::{CommitDetail, RepositoryState},
+-    parser::{parse_branch, parse_diff, parse_file, parse_log, parse_stash},
++    model::{CommitDetail, DiffFile, RepositoryState},
++    parser::{parse_branch, parse_diff, parse_file, parse_log, parse_patch, parse_stash},
+ };
+ 
+ /// GitServiceの責務は
+@@ -38,6 +38,16 @@ impl GitService {
+         parse_diff(&command::show_commit(&self.root_path, hash)?)
+     }
+ 
++    /// ファイルのDiff表示をDiffFileとして読み込む
++    pub fn load_unstaged_file_diff(&self, file_path: &str) -> Result<DiffFile> {
++        parse_patch(&command::show_unstaged_diff(&self.root_path, file_path)?)
++    }
++
++    /// indexに登録されたDiffを表示する
++    pub fn load_staged_file_diff(&self, file_path: &str) -> Result<DiffFile> {
++        parse_patch(&command::show_staged_diff(&self.root_path, file_path)?)
++    }
++
+     // Gitで使える機能は以下に追加する
+     // push
+ 
+diff --git a/src/input.rs b/src/input.rs
+index 917b452..787ba72 100644
+--- a/src/input.rs
++++ b/src/input.rs
+@@ -4,7 +4,8 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
+ use crate::{
+     message::Message,
+     ui::model::{
+-        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, FileScreenFocus, Mode, Screen, UiState
++        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, FileScreenFocus, Mode,
++        Screen, UiState,
+     },
+ };
+";
+        let files = parse_patch(output).expect("failed parse patch");
+        assert_eq!(files[0].old_name, Some("src/git/service.rs".to_string()));
+        assert_eq!(files[1].old_name, Some("src/input.rs".to_string()));
     }
 }

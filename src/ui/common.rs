@@ -7,7 +7,7 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
-    git::model::{Commit, CommitDetail, DiffStat},
+    git::model::{Commit, CommitDetail, DiffFile, DiffLineKind, DiffStat, Hunk, HunkHeader},
     ui::model::StatLine,
 };
 
@@ -47,13 +47,17 @@ pub fn calc_stat_bar(diff_stats: &[DiffStat]) -> Vec<StatLine> {
         .map(|stat| {
             let total = stat.add.unwrap_or(0) + stat.delete.unwrap_or(0);
             let add = if total > MAX_GRAPH_WIDTH {
-                (stat.add.unwrap_or(0) * MAX_GRAPH_WIDTH).checked_div(max_changes).unwrap_or(0)
+                (stat.add.unwrap_or(0) * MAX_GRAPH_WIDTH)
+                    .checked_div(max_changes)
+                    .unwrap_or(0)
             } else {
                 stat.add.unwrap_or(0)
             };
 
             let del = if total > MAX_GRAPH_WIDTH {
-                (stat.delete.unwrap_or(0) * MAX_GRAPH_WIDTH).checked_div(max_changes).unwrap_or(0)
+                (stat.delete.unwrap_or(0) * MAX_GRAPH_WIDTH)
+                    .checked_div(max_changes)
+                    .unwrap_or(0)
             } else {
                 stat.delete.unwrap_or(0)
             };
@@ -121,8 +125,86 @@ pub fn calc_commit_detail_row(commit_detail: &CommitDetail, commit: &Commit) -> 
                 .sum::<usize>()
         })
         .sum();
-    
+
     header_len + message_body_len + stat_len + file_cnt + hunk_header_cnt + total_hunks
+}
+
+/// Hunk Headerの表示用Lineを生成
+pub fn create_hunk_header(header: &HunkHeader) -> Line<'_> {
+    let line = format!(
+        "@ -{},{} +{},{} @",
+        header.old_start, header.old_count, header.new_start, header.new_count
+    );
+    let mut spans: Vec<Span> = vec![];
+    spans.push(Span::from(line).cyan());
+    if let Some(sec) = &header.section {
+        spans.push(Span::from(" "));
+        spans.push(Span::from(sec));
+    }
+    Line::from(spans)
+}
+
+/// Mergeコミットの場合の詳細表示へ表示行を作成
+pub fn create_marge_line<'a>(commit: &'a Commit) -> Vec<Span<'a>> {
+    let mut vec = vec![Span::from("Merge:")];
+    for hash in &commit.parents {
+        vec.push(Span::from(format!(" {}", &hash[..8])));
+    }
+    vec
+}
+
+fn create_hunk_lines<'a>(hunk: &'a Hunk) -> Vec<Line<'a>> {
+    let mut vec = vec![create_hunk_header(&hunk.header)];
+    for line in &hunk.lines {
+        let span = match line.kind {
+            DiffLineKind::Add => Span::from(&line.text).green(),
+            DiffLineKind::Delete => Span::from(&line.text).red(),
+            _ => Span::from(&line.text).white(),
+        };
+        vec.push(Line::from(span));
+    }
+    vec
+}
+
+pub fn create_diff_file_lines(file: &DiffFile) -> Vec<Line<'_>> {
+    // TODO: バイナリファイルかどうかの判定
+    // Hunkの有無を調べる
+    let is_binary: bool = false;
+
+    let mut lines: Vec<Line<'_>> = vec![];
+    match (&file.old_name, &file.new_name) {
+        (None, Some(new_name)) => {
+            // 新規作成
+            lines.push(Line::from(format!(
+                "diff --git a/{}, b/{}",
+                new_name, new_name
+            )));
+        }
+        (Some(old_name), Some(new_name)) => {
+            // 更新
+            lines.push(Line::from(format!(
+                "diff --git a/{}, b/{}",
+                old_name, new_name
+            )));
+        }
+        (Some(old_name), None) => {
+            // 削除
+            lines.push(Line::from(format!(
+                "diff --git a/{}, b/{}",
+                old_name, old_name
+            )));
+        }
+        _ => {} // 新旧どちらもNoneの場合は何もしない
+    }
+    // hunksの追加
+    if !is_binary {
+        for hunk in &file.hunks {
+            lines.append(&mut create_hunk_lines(hunk));
+        }
+    } else {
+        // バリナリファイルである旨の記述
+    }
+    lines
 }
 
 #[cfg(test)]

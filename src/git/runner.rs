@@ -34,3 +34,23 @@ pub fn exec_get_commit_hunk(git: GitService, sender: Sender<Message>, hash: impl
         };
     });
 }
+
+/// Worktreeのdiffを取得する
+pub fn exec_get_file_diff(git: GitService, sender: Sender<Message>) {
+    thread::spawn(move || {
+        let _ = match git.load_file_diff() {
+            Ok(df) => sender.send(Message::FileDiffFetched(df)),
+            Err(e) => sender.send(Message::GitFailed(e)),
+        };
+    });
+}
+
+/// indexのdiffを取得する
+pub fn exec_get_staged_file_diff(git: GitService, sender: Sender<Message>) {
+    thread::spawn(move || {
+        let _ = match git.load_staged_file_diff() {
+            Ok(df) => sender.send(Message::StagedFileDiffFetched(df)),
+            Err(e) => sender.send(Message::GitFailed(e)),
+        };
+    });
+}

@@ -5,8 +5,8 @@ use color_eyre::eyre::Result;
 
 use crate::git::{
     command,
-    model::{CommitDetail, RepositoryState},
-    parser::{parse_branch, parse_diff, parse_file, parse_log, parse_stash},
+    model::{CommitDetail, DiffFile, RepositoryState},
+    parser::{parse_branch, parse_diff, parse_file, parse_log, parse_patch, parse_stash},
 };
 
 /// GitServiceの責務は
@@ -36,6 +36,16 @@ impl GitService {
     /// コミット詳細のHunkを読み込み
     pub fn load_commit_detail(&self, hash: &str) -> Result<CommitDetail> {
         parse_diff(&command::show_commit(&self.root_path, hash)?)
+    }
+
+    /// worktreeのdiffを取得
+    pub fn load_file_diff(&self) -> Result<Vec<DiffFile>> {
+        parse_patch(&command::show_diff(&self.root_path)?)
+    }
+
+    /// indexのdiffを取得
+    pub fn load_staged_file_diff(&self) -> Result<Vec<DiffFile>> {
+        parse_patch(&command::show_staged_diff(&self.root_path)?)
     }
 
     // Gitで使える機能は以下に追加する

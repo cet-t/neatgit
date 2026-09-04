@@ -4,7 +4,8 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
 use crate::{
     message::Message,
     ui::model::{
-        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Mode, Screen, UiState,
+        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, FileScreenFocus, Mode,
+        Screen, UiState,
     },
 };
 
@@ -137,10 +138,21 @@ fn handle_stash_screen_event(
 
 /// ファイルスクリーンの操作
 fn handle_file_screen_event(
-    _event: &KeyEvent,
-    _state: &crate::ui::model::FileScreenState,
+    event: &KeyEvent,
+    state: &crate::ui::model::FileScreenState,
 ) -> Message {
-    Message::None
+    match state.focus {
+        FileScreenFocus::Left => match event.code {
+            KeyCode::Down => Message::SelectNext,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Up => Message::SelectPrev,
+            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Enter => Message::FileSelected,
+            _ => Message::None,
+        },
+        FileScreenFocus::RightTop => Message::None,
+        FileScreenFocus::RightBottom => Message::None,
+    }
 }
 
 #[cfg(test)]
