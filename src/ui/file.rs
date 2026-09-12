@@ -34,11 +34,11 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
         .file_screen_state
         .file_select
         .selected_index;
-    let selected_file_path = &app.app_state.repo_state.files[selected_index].path;
+    let selected_file = app.app_state.repo_state.files.get(selected_index);
     let unstaged_views = &app.app_state.ui_state.file_screen_state.unstaged_view;
     let staged_views = &app.app_state.ui_state.file_screen_state.staged_view;
-    let s_file: Option<&DiffFileView> = select_diff_file_view(staged_views, selected_file_path);
-    let u_file: Option<&DiffFileView> = select_diff_file_view(unstaged_views, selected_file_path);
+    let s_file: Option<&DiffFileView> = select_diff_file_view(staged_views, selected_file);
+    let u_file: Option<&DiffFileView> = select_diff_file_view(unstaged_views, selected_file);
     let s_cursor_index = state.staged_cursor.selected_index;
     let u_cursor_index = state.unstaged_cursor.selected_index;
 
@@ -145,8 +145,9 @@ fn create_file_item_line<'a>(file: &'a GitFile) -> ListItem<'a> {
 /// DiffFileView配列からPath名と同一のものを一つ選ぶ
 fn select_diff_file_view<'a>(
     files: &'a [DiffFileView],
-    file_path: &'a PathBuf,
+    file: Option<&GitFile>,
 ) -> Option<&'a DiffFileView> {
+    let file_path = &file?.path;
     files
         .iter()
         .find(|&x| x.file.old_name == Some(file_path.to_string_lossy().to_string()))
