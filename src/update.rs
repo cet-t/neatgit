@@ -6,20 +6,22 @@
 // difficult to manage, consider separating command dispatch into a dedicated
 // dispatcher.
 
-use color_eyre::eyre::Result;
+use std::vec;
+
+use color_eyre::eyre::{OptionExt, Result};
 
 use crate::{
     app::Application,
     git::{
-        model::{CommitDetail, DiffFile, RepositoryState},
+        model::{CommitDetail, DiffFile, FileStatus, RepositoryState},
         runner,
     },
     message::Message,
     ui::{
         common::calc_commit_detail_row,
         model::{
-            BranchDialogState, CommandDialogState, CommitDialogState, Dialog, FileScreenFocus,
-            Mode, OperationLogKind, ProgressDialogState, Screen,
+            BranchDialogState, CommandDialogState, CommitDialogState, Dialog, DiffFileView,
+            FileScreenFocus, HunkMeta, Mode, OperationLogKind, ProgressDialogState, Screen,
         },
     },
 };
@@ -44,6 +46,8 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::CommitDetailClosed => close_commit_detail(app),
         Message::FileDiffFetched(files) => set_file_diff(app, files),
         Message::StagedFileDiffFetched(files) => set_staged_file_diff(app, files),
+        Message::FileSelected => select_file(app),
+        Message::SelectionCleared => deselect_file(app),
         _ => Ok(()),
     }
 }
@@ -162,17 +166,80 @@ fn select_next(app: &mut Application) -> Result<()> {
             }
         },
         Screen::File => match app.app_state.ui_state.file_screen_state.focus {
-            FileScreenFocus::Left => {
+            FileScreenFocus::Files => {
                 let cnt = app.app_state.repo_state.files.len();
                 app.app_state
                     .ui_state
                     .file_screen_state
                     .file_select
                     .select_next(cnt);
-                // TODO: 次のファイルのdiffを読みこみ
             }
-            FileScreenFocus::RightTop => {}
-            FileScreenFocus::RightBottom => {}
+            FileScreenFocus::StagedHunks => {
+                let file_index = app
+                    .app_state
+                    .ui_state
+                    .file_screen_state
+                    .file_select
+                    .selected_index;
+                let file = app
+                    .app_state
+                    .repo_state
+                    .files
+                    .get(file_index)
+                    .ok_or_eyre("failed get selected file")?;
+                let select_view = app
+                    .app_state
+                    .ui_state
+                    .file_screen_state
+                    .staged_view
+                    .iter()
+                    .find(|f| f.matches_path(&file.path))
+                    .ok_or_eyre("faild search staged file by file path")?;
+                let cnt = select_view
+                    .file
+                    .hunks
+                    .iter()
+                    .map(|hunk| hunk.lines.len() + 1)
+                    .sum::<usize>();
+                app.app_state
+                    .ui_state
+                    .file_screen_state
+                    .staged_cursor
+                    .select_next(cnt);
+            }
+            FileScreenFocus::UnstagedHunks => {
+                let file_index = app
+                    .app_state
+                    .ui_state
+                    .file_screen_state
+                    .file_select
+                    .selected_index;
+                let file = app
+                    .app_state
+                    .repo_state
+                    .files
+                    .get(file_index)
+                    .ok_or_eyre("failed get selected file")?;
+                let select_view = app
+                    .app_state
+                    .ui_state
+                    .file_screen_state
+                    .unstaged_view
+                    .iter()
+                    .find(|f| f.matches_path(&file.path))
+                    .ok_or_eyre("faild search unstaged file by file path")?;
+                let cnt = select_view
+                    .file
+                    .hunks
+                    .iter()
+                    .map(|hunk| hunk.lines.len() + 1)
+                    .sum::<usize>();
+                app.app_state
+                    .ui_state
+                    .file_screen_state
+                    .unstaged_cursor
+                    .select_next(cnt);
+            }
         },
         Screen::Branch => {}
         Screen::Stash => {}
@@ -200,15 +267,27 @@ fn select_prev(app: &mut Application) -> Result<()> {
             }
         },
         Screen::File => match app.app_state.ui_state.file_screen_state.focus {
-            FileScreenFocus::Left => {
+            FileScreenFocus::Files => {
                 app.app_state
                     .ui_state
                     .file_screen_state
                     .file_select
                     .select_prev();
-                // TODO: 前のファイルのdiffを読みこみ
             }
-            _ => {}
+            FileScreenFocus::StagedHunks => {
+                app.app_state
+                    .ui_state
+                    .file_screen_state
+                    .staged_cursor
+                    .select_prev();
+            }
+            FileScreenFocus::UnstagedHunks => {
+                app.app_state
+                    .ui_state
+                    .file_screen_state
+                    .unstaged_cursor
+                    .select_prev();
+            }
         },
         Screen::Branch => {}
         Screen::Stash => {}
@@ -267,12 +346,66 @@ fn close_commit_detail(app: &mut Application) -> Result<()> {
 }
 
 fn set_file_diff(app: &mut Application, files: Vec<DiffFile>) -> Result<()> {
-    app.app_state.ui_state.file_screen_state.unstaged_diff_file = files;
+    app.app_state.ui_state.file_screen_state.unstaged_view =
+        files.into_iter().map(create_view_file).collect();
     Ok(())
 }
 
 fn set_staged_file_diff(app: &mut Application, files: Vec<DiffFile>) -> Result<()> {
-    app.app_state.ui_state.file_screen_state.staged_diff_file = files;
+    app.app_state.ui_state.file_screen_state.staged_view =
+        files.into_iter().map(create_view_file).collect();
+    Ok(())
+}
+
+fn create_view_file(file: DiffFile) -> DiffFileView {
+    let mut vec: Vec<HunkMeta> = Vec::new();
+    let mut start: usize = 0;
+    for (index, hunk) in file.hunks.iter().enumerate() {
+        let end = start + hunk.lines.len() + 1;
+        vec.push(HunkMeta { index, start, end });
+        start = end
+    }
+    DiffFileView {
+        file,
+        hunks_meta: vec,
+    }
+}
+
+fn select_file(app: &mut Application) -> Result<()> {
+    // 選択したファイルがindexのみならstaged hunk paneにフォーカス
+    // それ意外ならunstaged_file paneにフォーカス
+    let index = &app
+        .app_state
+        .ui_state
+        .file_screen_state
+        .file_select
+        .selected_index;
+    let files = &app.app_state.repo_state.files;
+    let focus = &mut app.app_state.ui_state.file_screen_state.focus;
+    let file = files
+        .get(*index)
+        .ok_or_eyre("failed to get files from git repository")?;
+    if file.index_status != FileStatus::Unmodified && file.worktree_status == FileStatus::Unmodified
+    {
+        *focus = FileScreenFocus::StagedHunks;
+    } else {
+        *focus = FileScreenFocus::UnstagedHunks;
+    }
+    Ok(())
+}
+
+fn deselect_file(app: &mut Application) -> Result<()> {
+    app.app_state.ui_state.file_screen_state.focus = FileScreenFocus::Files;
+    app.app_state
+        .ui_state
+        .file_screen_state
+        .unstaged_cursor
+        .selected_index = 0;
+    app.app_state
+        .ui_state
+        .file_screen_state
+        .staged_cursor
+        .selected_index = 0;
     Ok(())
 }
 

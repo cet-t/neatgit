@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use crate::git::model::{CommitDetail, DiffFile};
 
 // UIの状態を保持する構造体
@@ -86,20 +88,58 @@ pub enum Mode {
 #[derive(Debug, PartialEq, Default)]
 pub enum FileScreenFocus {
     #[default]
-    Left,
-    RightTop,
-    RightBottom,
+    Files,
+    StagedHunks,
+    UnstagedHunks,
 }
 
 #[derive(Debug, Default)]
 pub struct FileScreenState {
-    pub selection: ListSelection,
     pub focus: FileScreenFocus,
     pub file_select: ListSelection,
-    pub unstaged_diff_scroll: usize,
-    pub staged_diff_scroll: usize,
-    pub unstaged_diff_file: Vec<DiffFile>,
-    pub staged_diff_file: Vec<DiffFile>,
+    pub unstaged_cursor: ListSelection,
+    pub staged_cursor: ListSelection,
+    pub unstaged_view: Vec<DiffFileView>,
+    pub staged_view: Vec<DiffFileView>,
+}
+
+#[derive(Debug)]
+pub struct DiffFileView {
+    pub file: DiffFile,
+    pub hunks_meta: Vec<HunkMeta>,
+}
+
+impl DiffFileView {
+    /// 選択行から選択されたHunkのIndexを返す
+    pub fn get_selected_hunk(&self, line_num: usize) -> Option<usize> {
+        self.hunks_meta
+            .iter()
+            .find(|hm| hm.is_selected(line_num))
+            .map(|hm| hm.index)
+    }
+
+    pub fn matches_path(&self, path: &Path) -> bool {
+        let name = self
+            .file
+            .new_name
+            .as_deref()
+            .or(self.file.old_name.as_deref());
+
+        name == Some(path.to_string_lossy().as_ref())
+    }
+}
+
+#[derive(Debug)]
+pub struct HunkMeta {
+    pub index: usize,
+    pub start: usize,
+    pub end: usize,
+}
+
+impl HunkMeta {
+    pub fn is_selected(&self, line_num: usize) -> bool {
+        self.start <= line_num && self.end > line_num
+    }
 }
 
 #[derive(Debug, Default)]

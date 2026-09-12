@@ -54,6 +54,8 @@ pub enum Message {
     CommitDetailClosed,
     /// ファイルの選択
     FileSelected,
+    /// ファイル選択の解除
+    SelectionCleared,
     /// ファイルのDiffを取得した
     FileDiffFetched(Vec<DiffFile>),
     /// indexのファイルのDiffを取得した

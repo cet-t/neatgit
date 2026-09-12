@@ -142,7 +142,7 @@ fn handle_file_screen_event(
     state: &crate::ui::model::FileScreenState,
 ) -> Message {
     match state.focus {
-        FileScreenFocus::Left => match event.code {
+        FileScreenFocus::Files => match event.code {
             KeyCode::Down => Message::SelectNext,
             KeyCode::Char('j') => Message::SelectNext,
             KeyCode::Up => Message::SelectPrev,
@@ -150,8 +150,22 @@ fn handle_file_screen_event(
             KeyCode::Enter => Message::FileSelected,
             _ => Message::None,
         },
-        FileScreenFocus::RightTop => Message::None,
-        FileScreenFocus::RightBottom => Message::None,
+        FileScreenFocus::StagedHunks => match event.code {
+            KeyCode::Esc => Message::SelectionCleared,
+            KeyCode::Down => Message::SelectNext,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Up => Message::SelectPrev,
+            KeyCode::Char('k') => Message::SelectPrev,
+            _ => Message::None,
+        },
+        FileScreenFocus::UnstagedHunks => match event.code {
+            KeyCode::Esc => Message::SelectionCleared,
+            KeyCode::Down => Message::SelectNext,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Up => Message::SelectPrev,
+            KeyCode::Char('k') => Message::SelectPrev,
+            _ => Message::None,
+        },
     }
 }
 

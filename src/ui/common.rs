@@ -3,6 +3,7 @@
 use ratatui::{
     style::Stylize,
     text::{Line, Span},
+    widgets::ListItem,
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -76,6 +77,20 @@ pub fn calc_stat_bar(diff_stats: &[DiffStat]) -> Vec<StatLine> {
             }
         })
         .collect()
+}
+
+/// 指定されたHunkの開始位置
+pub fn calc_hunk_start_line(file: &DiffFile, index: usize) -> usize {
+    if index == 0 {
+        0
+    } else {
+        file.hunks
+            .iter()
+            .map(|hunk| hunk.lines.len())
+            .take(index)
+            .sum::<usize>()
+            + 1
+    }
 }
 
 /// スタット表示部分の作成
@@ -153,19 +168,75 @@ pub fn create_marge_line<'a>(commit: &'a Commit) -> Vec<Span<'a>> {
     vec
 }
 
-fn create_hunk_lines<'a>(hunk: &'a Hunk) -> Vec<Line<'a>> {
+/// Hunkを描画用の行を生成する
+///
+/// # Arguments
+///
+/// - `hunk` - Hunkの参照
+/// - `is_selected` - Hunkが選択中かどうか
+/// - `width` - 描画エリアの横幅(文末のスペース埋め不要な場合はNone)
+///
+/// # Returns
+///
+/// 表示行をLineとしてVectorで返す
+pub fn create_hunk_lines<'a>(
+    hunk: &'a Hunk,
+    is_selected: bool,
+    width: Option<u16>,
+) -> Vec<Line<'a>> {
     let mut vec = vec![create_hunk_header(&hunk.header)];
     for line in &hunk.lines {
-        let span = match line.kind {
-            DiffLineKind::Add => Span::from(&line.text).green(),
-            DiffLineKind::Delete => Span::from(&line.text).red(),
-            _ => Span::from(&line.text).white(),
+        let padding = width
+            .unwrap_or(0)
+            .saturating_sub(UnicodeWidthStr::width(line.text.as_str()) as u16);
+        let new_line = match line.kind {
+            DiffLineKind::Add => {
+                if is_selected {
+                    Line::from(vec![
+                        Span::from(&line.text).black(),
+                        Span::from(" ".repeat(padding.into())),
+                    ])
+                    .on_light_blue()
+                } else {
+                    Line::from(Span::from(&line.text).green())
+                }
+            }
+            DiffLineKind::Delete => {
+                if is_selected {
+                    Line::from(vec![
+                        Span::from(&line.text).black(),
+                        Span::from(" ".repeat(padding.into())),
+                    ])
+                    .on_gray()
+                } else {
+                    Line::from(Span::from(&line.text).red())
+                }
+            }
+            _ => Line::from(&line.text as &str).white(),
         };
-        vec.push(Line::from(span));
+        vec.push(new_line);
     }
     vec
 }
 
+/// File画面用のdiff Hunk表示用
+pub fn create_diff_hunks<'a>(
+    file: &'a DiffFile,
+    index: Option<usize>,
+    width: u16,
+) -> Vec<Line<'a>> {
+    let mut lines: Vec<Line<'_>> = vec![];
+    for (i, hunk) in file.hunks.iter().enumerate() {
+        let mut vec = match index {
+            Some(n) => create_hunk_lines(hunk, i == n, Some(width)),
+            None => create_hunk_lines(hunk, false, Some(width)),
+        };
+        lines.append(&mut vec);
+    }
+    lines
+}
+
+/// Log画面用のdiff表示用
 pub fn create_diff_file_lines(file: &DiffFile) -> Vec<Line<'_>> {
     // TODO: バイナリファイルかどうかの判定
     // Hunkの有無を調べる
@@ -199,7 +270,7 @@ pub fn create_diff_file_lines(file: &DiffFile) -> Vec<Line<'_>> {
     // hunksの追加
     if !is_binary {
         for hunk in &file.hunks {
-            lines.append(&mut create_hunk_lines(hunk));
+            lines.append(&mut create_hunk_lines(hunk, false, None));
         }
     } else {
         // バリナリファイルである旨の記述
