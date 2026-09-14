@@ -6,14 +6,13 @@
 // difficult to manage, consider separating command dispatch into a dedicated
 // dispatcher.
 
-use std::vec;
-
 use color_eyre::eyre::{OptionExt, Result};
 
 use crate::{
     app::Application,
     git::{
         model::{CommitDetail, DiffFile, FileStatus, RepositoryState},
+        patch::create_hunk_patch,
         runner,
     },
     message::Message,
@@ -48,6 +47,9 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::StagedFileDiffFetched(files) => set_staged_file_diff(app, files),
         Message::FileSelected => select_file(app),
         Message::SelectionCleared => deselect_file(app),
+        Message::ToggleStage(reverse) => toggle_hunk_stage(app, reverse),
+        Message::FocusLeft => focus_left(app),
+        Message::FocusRight => focus_right(app),
         _ => Ok(()),
     }
 }
@@ -66,6 +68,30 @@ fn finish_git(state: RepositoryState, app: &mut Application) -> Result<()> {
         "Git command executed successfully",
         OperationLogKind::Normal,
     );
+    if app.app_state.ui_state.current_screen == Screen::File {
+        runner::exec_get_file_diff(app.git_service.clone(), app.sender.clone());
+        runner::exec_get_staged_file_diff(app.git_service.clone(), app.sender.clone());
+        let index = &app
+            .app_state
+            .ui_state
+            .file_screen_state
+            .file_select
+            .selected_index;
+        let files = &app.app_state.repo_state.files;
+        let focus = &mut app.app_state.ui_state.file_screen_state.focus;
+        let file = files
+            .get(*index)
+            .ok_or_eyre("failed to get files from git repository")?;
+        if file.worktree_status == FileStatus::Unmodified
+            && *focus == FileScreenFocus::UnstagedHunks
+        {
+            *focus = FileScreenFocus::StagedHunks;
+        } else if file.index_status == FileStatus::Unmodified
+            && *focus == FileScreenFocus::StagedHunks
+        {
+            *focus = FileScreenFocus::UnstagedHunks;
+        }
+    }
     Ok(())
 }
 
@@ -108,10 +134,67 @@ fn close_dialog(app: &mut Application) -> Result<()> {
     Ok(())
 }
 
+/// 左ペインにフォーカス
+fn focus_left(app: &mut Application) -> Result<()> {
+    match app.app_state.ui_state.current_screen {
+        Screen::Branch => {}
+        Screen::File => {
+            // 表示するHunkが存在すればフォーカスを移動する
+            let state = &mut app.app_state.ui_state.file_screen_state;
+            let view = state.get_selected_unstaged_view(&app.app_state.repo_state.files);
+            if let Some(v) = view {
+                if !v.hunks_meta.is_empty() {
+                    state.focus = FileScreenFocus::UnstagedHunks;
+                }
+            }
+        }
+        Screen::Stash => {}
+        Screen::Log => {}
+    };
+    Ok(())
+}
+
+/// 右ペインにフォーカス
+fn focus_right(app: &mut Application) -> Result<()> {
+    match app.app_state.ui_state.current_screen {
+        Screen::Branch => {}
+        Screen::File => {
+            // 表示するHunkが存在すればフォーカスを移動する
+            let state = &mut app.app_state.ui_state.file_screen_state;
+            let view = state.get_selected_staged_view(&app.app_state.repo_state.files);
+            if let Some(v) = view {
+                if !v.hunks_meta.is_empty() {
+                    state.focus = FileScreenFocus::StagedHunks;
+                }
+            }
+        }
+        Screen::Stash => {}
+        Screen::Log => {}
+    };
+    Ok(())
+}
+
 /// スクリーン遷移
 fn navigate_to(screen: Screen, app: &mut Application) -> Result<()> {
     app.app_state.ui_state.current_screen = screen;
     if screen == Screen::File {
+        app.app_state.ui_state.file_screen_state.focus = FileScreenFocus::Files;
+        app.app_state
+            .ui_state
+            .file_screen_state
+            .file_select
+            .selected_index = 0;
+        app.app_state
+            .ui_state
+            .file_screen_state
+            .unstaged_cursor
+            .selected_index = 0;
+        app.app_state
+            .ui_state
+            .file_screen_state
+            .staged_cursor
+            .selected_index = 0;
+
         // TODO: Fileスクリーンへ遷移の場合は選択されているファイルのdiffを読み込み
         // staged_fileとunstaged_fileがどちらも空の場合は読み込む
         if !app.app_state.repo_state.files.is_empty() {
@@ -405,6 +488,72 @@ fn deselect_file(app: &mut Application) -> Result<()> {
         .ui_state
         .file_screen_state
         .staged_cursor
+        .selected_index = 0;
+    Ok(())
+}
+
+fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
+    let file_index = app
+        .app_state
+        .ui_state
+        .file_screen_state
+        .file_select
+        .selected_index;
+    let file = app
+        .app_state
+        .repo_state
+        .files
+        .get(file_index)
+        .ok_or_eyre("failed get selected file")?;
+    let select_view = {
+        let state = &app.app_state.ui_state.file_screen_state;
+        if reverse {
+            state
+                .staged_view
+                .iter()
+                .find(|f| f.matches_path(&file.path))
+                .ok_or_eyre("faild search unstaged file by file path")?
+        } else {
+            state
+                .unstaged_view
+                .iter()
+                .find(|f| f.matches_path(&file.path))
+                .ok_or_eyre("faild search unstaged file by file path")?
+        }
+    };
+    let index = if reverse {
+        app.app_state
+            .ui_state
+            .file_screen_state
+            .staged_cursor
+            .selected_index
+    } else {
+        app.app_state
+            .ui_state
+            .file_screen_state
+            .unstaged_cursor
+            .selected_index
+    };
+    runner::exec_toggle_hunk_stage(
+        app.git_service.clone(),
+        app.sender.clone(),
+        create_hunk_patch(
+            &select_view,
+            select_view
+                .get_selected_hunk(index)
+                .ok_or_eyre("failed get selected hunk index")?,
+        ),
+        reverse,
+    );
+    app.app_state
+        .ui_state
+        .file_screen_state
+        .staged_cursor
+        .selected_index = 0;
+    app.app_state
+        .ui_state
+        .file_screen_state
+        .unstaged_cursor
         .selected_index = 0;
     Ok(())
 }

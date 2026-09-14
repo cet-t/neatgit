@@ -1,11 +1,12 @@
 //! アプリケーションから外部のコマンドを実行するためのモジュール
 
 use std::{
+    io::Write,
     path::PathBuf,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
 };
 
-use color_eyre::eyre::{Ok, Result, bail};
+use color_eyre::eyre::{Ok, OptionExt, Result, bail};
 
 // NOTE
 // このコマンドはgitコマンドしか使わないのでgit用に抽象化を検討する
@@ -103,4 +104,24 @@ pub fn show_diff(path: &PathBuf) -> Result<String> {
 
 pub fn show_staged_diff(path: &PathBuf) -> Result<String> {
     execute_string(path, "git", &["diff", "--no-color", "--cached"])
+}
+
+pub fn apply_cached_patch(path: &PathBuf, patch: &str, reverse: bool) -> Result<()> {
+    let args = if reverse {
+        vec!["apply", "--cached", "--reverse"]
+    } else {
+        vec!["apply", "--cached"]
+    };
+    let mut child = Command::new("git")
+        .args(args)
+        .current_dir(path)
+        .stdin(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .as_mut()
+        .ok_or_eyre("failed to open git stdin")?
+        .write_all(patch.as_bytes())?;
+    let _ = child.wait_with_output()?;
+    Ok(())
 }

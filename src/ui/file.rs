@@ -1,7 +1,5 @@
 //! ファイル画面の描画を担当するモジュール
 
-use std::path::PathBuf;
-
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},

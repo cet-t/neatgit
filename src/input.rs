@@ -1,5 +1,5 @@
 //! ユーザーからのインプットに関するモジュール
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::{
     message::Message,
@@ -156,6 +156,14 @@ fn handle_file_screen_event(
             KeyCode::Char('j') => Message::SelectNext,
             KeyCode::Up => Message::SelectPrev,
             KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Char('u') => Message::ToggleStage(true),
+            KeyCode::Char('h') => {
+                if event.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::FocusLeft
+                } else {
+                    Message::None
+                }
+            }
             _ => Message::None,
         },
         FileScreenFocus::UnstagedHunks => match event.code {
@@ -164,6 +172,14 @@ fn handle_file_screen_event(
             KeyCode::Char('j') => Message::SelectNext,
             KeyCode::Up => Message::SelectPrev,
             KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Char('u') => Message::ToggleStage(false),
+            KeyCode::Char('l') => {
+                if event.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::FocusRight
+                } else {
+                    Message::None
+                }
+            }
             _ => Message::None,
         },
     }

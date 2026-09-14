@@ -54,3 +54,18 @@ pub fn exec_get_staged_file_diff(git: GitService, sender: Sender<Message>) {
         };
     });
 }
+
+pub fn exec_toggle_hunk_stage(
+    git: GitService,
+    sender: Sender<Message>,
+    patch: impl Into<String>,
+    reverse: bool,
+) {
+    let patch = patch.into();
+    thread::spawn(move || {
+        let _ = match git.toggle_stage_hunk(&patch, reverse) {
+            Ok(st) => sender.send(Message::GitFinished(st)),
+            Err(e) => sender.send(Message::GitFailed(e)),
+        };
+    });
+}
