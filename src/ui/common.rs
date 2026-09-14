@@ -3,7 +3,6 @@
 use ratatui::{
     style::Stylize,
     text::{Line, Span},
-    widgets::ListItem,
 };
 use unicode_width::UnicodeWidthStr;
 

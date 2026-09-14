@@ -64,6 +64,11 @@ impl GitService {
     }
     // commit
     // merge
+
+    pub fn toggle_stage_hunk(&self, patch: &str, reverse: bool) -> Result<RepositoryState> {
+        command::apply_cached_patch(&self.root_path, patch, reverse)?;
+        self.load_repository_state()
+    }
 }
 
 // Git root pathの取得

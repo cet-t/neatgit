@@ -96,6 +96,12 @@ pub enum Message {
     StageFile,
     /// ファイルをアンステージ（`git restore --staged`）する
     UnstageFile,
+    /// ファイルのHunkのステージ/アンステージを切り替える
+    ///
+    /// # Arguments
+    ///
+    /// unstage: true / stage: false
+    ToggleStage(bool),
     /// 変更を破棄する（`git restore`）
     DiscardChanges,
     /// スタッシュを保存する（`git stash save`）

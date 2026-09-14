@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::git::model::{CommitDetail, DiffFile};
+use crate::git::model::{CommitDetail, DiffFile, GitFile};
 
 // UIの状態を保持する構造体
 #[derive(Debug, Default)]
@@ -101,6 +101,20 @@ pub struct FileScreenState {
     pub staged_cursor: ListSelection,
     pub unstaged_view: Vec<DiffFileView>,
     pub staged_view: Vec<DiffFileView>,
+}
+
+impl FileScreenState {
+    pub fn get_selected_unstaged_view(&self, files: &[GitFile]) -> Option<&DiffFileView> {
+        let path = &files.get(self.file_select.selected_index)?.path;
+        self.unstaged_view
+            .iter()
+            .find(|view| view.matches_path(path))
+    }
+
+    pub fn get_selected_staged_view(&self, files: &[GitFile]) -> Option<&DiffFileView> {
+        let path = &files.get(self.file_select.selected_index)?.path;
+        self.staged_view.iter().find(|view| view.matches_path(path))
+    }
 }
 
 #[derive(Debug)]
