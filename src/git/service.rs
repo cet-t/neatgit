@@ -69,6 +69,18 @@ impl GitService {
         command::apply_cached_patch(&self.root_path, patch, reverse)?;
         self.load_repository_state()
     }
+
+    /// ファイル単位でステージングする
+    pub fn stage_file(&self, file: &str) -> Result<RepositoryState>{
+        command::add_file(&self.root_path, file)?;
+        self.load_repository_state()
+    }
+
+    /// ファイル単位でアンステージングする
+    pub fn unstage_file(&self, file: &str) -> Result<RepositoryState> {
+        command::restore_stage(&self.root_path, file)?;
+        self.load_repository_state()
+    }
 }
 
 // Git root pathの取得

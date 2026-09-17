@@ -47,7 +47,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::StagedFileDiffFetched(files) => set_staged_file_diff(app, files),
         Message::FileSelected => select_file(app),
         Message::SelectionCleared => deselect_file(app),
-        Message::ToggleStage(reverse) => toggle_hunk_stage(app, reverse),
+        Message::ToggleStage => toggle_stage(app),
         Message::FocusLeft => focus_left(app),
         Message::FocusRight => focus_right(app),
         _ => Ok(()),
@@ -492,6 +492,30 @@ fn deselect_file(app: &mut Application) -> Result<()> {
     Ok(())
 }
 
+fn toggle_stage(app: &mut Application) -> Result<()> {
+    match app.app_state.ui_state.file_screen_state.focus {
+        FileScreenFocus::StagedHunks => {
+            toggle_hunk_stage(app, true)
+        }
+        FileScreenFocus::UnstagedHunks => {
+            toggle_hunk_stage(app, false)
+        }
+        FileScreenFocus::Files => {
+            let files = &app.app_state.repo_state.files;
+            let state = &app.app_state.ui_state.file_screen_state;
+            let file = files.get(state.file_select.selected_index).ok_or_eyre("")?;
+            if file.worktree_status != FileStatus::Unmodified {
+                runner::exec_stage_file(app.git_service.clone(), app.sender.clone(), file.path.to_string_lossy().to_string());
+            } else if file.index_status != FileStatus::Unmodified {
+                println!("hoagehoge");
+                runner::exec_unstage_file(app.git_service.clone(), app.sender.clone(), file.path.to_string_lossy().to_string());
+            }
+            Ok(())
+        }
+    }
+    
+}
+
 fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
     let file_index = app
         .app_state
@@ -534,15 +558,11 @@ fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
             .unstaged_cursor
             .selected_index
     };
+    let patch = create_hunk_patch( &select_view, select_view .get_selected_hunk(index) .ok_or_eyre("failed get selected hunk index")?);
     runner::exec_toggle_hunk_stage(
         app.git_service.clone(),
         app.sender.clone(),
-        create_hunk_patch(
-            &select_view,
-            select_view
-                .get_selected_hunk(index)
-                .ok_or_eyre("failed get selected hunk index")?,
-        ),
+        patch,
         reverse,
     );
     app.app_state
@@ -581,6 +601,7 @@ mod tests {
 
         let _ = update(Message::NavigateTo(Screen::Branch), &mut app);
         assert_eq!(app.app_state.ui_state.current_screen, Screen::Branch);
+
 
         let _ = update(Message::NavigateTo(Screen::File), &mut app);
         assert_eq!(app.app_state.ui_state.current_screen, Screen::File);

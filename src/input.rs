@@ -148,6 +148,7 @@ fn handle_file_screen_event(
             KeyCode::Up => Message::SelectPrev,
             KeyCode::Char('k') => Message::SelectPrev,
             KeyCode::Enter => Message::FileSelected,
+            KeyCode::Char('u') => Message::ToggleStage,
             _ => Message::None,
         },
         FileScreenFocus::StagedHunks => match event.code {
@@ -156,7 +157,7 @@ fn handle_file_screen_event(
             KeyCode::Char('j') => Message::SelectNext,
             KeyCode::Up => Message::SelectPrev,
             KeyCode::Char('k') => Message::SelectPrev,
-            KeyCode::Char('u') => Message::ToggleStage(true),
+            KeyCode::Char('u') => Message::ToggleStage,
             KeyCode::Char('h') => {
                 if event.modifiers.contains(KeyModifiers::CONTROL) {
                     Message::FocusLeft
@@ -172,7 +173,7 @@ fn handle_file_screen_event(
             KeyCode::Char('j') => Message::SelectNext,
             KeyCode::Up => Message::SelectPrev,
             KeyCode::Char('k') => Message::SelectPrev,
-            KeyCode::Char('u') => Message::ToggleStage(false),
+            KeyCode::Char('u') => Message::ToggleStage,
             KeyCode::Char('l') => {
                 if event.modifiers.contains(KeyModifiers::CONTROL) {
                     Message::FocusRight
