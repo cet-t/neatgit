@@ -101,7 +101,7 @@ pub enum Message {
     /// # Arguments
     ///
     /// unstage: true / stage: false
-    ToggleStage(bool),
+    ToggleStage,
     /// 変更を破棄する（`git restore`）
     DiscardChanges,
     /// スタッシュを保存する（`git stash save`）
