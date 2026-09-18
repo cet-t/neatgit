@@ -21,7 +21,7 @@ use crate::{
 pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
     //  レイアウト設定
     let [top, bottom] =
-        Layout::vertical([Constraint::Percentage(20), Constraint::Percentage(80)]).areas(area);
+        Layout::vertical([Constraint::Length(7), Constraint::Min(0)]).areas(area);
     let [left, right] =
         Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(bottom);
 

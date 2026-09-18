@@ -2,7 +2,7 @@
 
 use std::{
     io::Write,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Output, Stdio},
 };
 
@@ -12,7 +12,7 @@ use color_eyre::eyre::{Ok, OptionExt, Result, bail};
 // このコマンドはgitコマンドしか使わないのでgit用に抽象化を検討する
 
 /// コマンド実行用の抽象関数
-fn execute_output(path: &PathBuf, command: &str, args: &[&str]) -> Result<Output> {
+fn execute_output(path: &Path, command: &str, args: &[&str]) -> Result<Output> {
     let output = Command::new(command)
         .current_dir(path)
         .args(args)
@@ -27,33 +27,53 @@ fn execute_output(path: &PathBuf, command: &str, args: &[&str]) -> Result<Output
 }
 
 /// String戻り値とするコマンド実行関数
-fn execute_string(path: &PathBuf, command: &str, args: &[&str]) -> Result<String> {
+fn execute_string(path: &Path, command: &str, args: &[&str]) -> Result<String> {
     let output = execute_output(path, command, args)?;
     Ok(String::from_utf8(output.stdout)?.trim().to_owned())
 }
 
+/// パッチとして扱う出力をそのまま文字列で返す。
+///
+/// unified diffでは先頭が空白だけの行もhunkの文脈行として意味を持つため、
+/// `trim` してはならない。
+fn execute_raw_string(path: &Path, command: &str, args: &[&str]) -> Result<String> {
+    let output = execute_output(path, command, args)?;
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+fn git_output(path: &Path, args: &[&str]) -> Result<Output> {
+    execute_output(path, "git", args)
+}
+
+fn git_string(path: &Path, args: &[&str]) -> Result<String> {
+    execute_string(path, "git", args)
+}
+
+fn git_raw_string(path: &Path, args: &[&str]) -> Result<String> {
+    execute_raw_string(path, "git", args)
+}
+
 /// Status取得
 pub fn status(path: &PathBuf) -> Result<String> {
-    execute_string(path, "git", &["status", "--porcelain=v2"])
+    git_string(path, &["status", "--porcelain=v2"])
 }
 
 /// Log取得
 pub fn log(path: &PathBuf) -> Result<String> {
-    execute_string(path, "git", &["log", "--pretty=format:%H|%P|%an|%as|%s"])
+    git_string(path, &["log", "--pretty=format:%H|%P|%an|%as|%s"])
 }
 
 /// Branch取得
 pub fn branch(path: &PathBuf) -> Result<String> {
-    execute_string(
+    git_string(
         path,
-        "git",
         &["branch", "--format=%(HEAD)%09%(refname:short)"],
     )
 }
 
 /// fetchの実行
 pub fn fetch(path: &PathBuf) -> Result<()> {
-    execute_output(path, "git", &["fetch"])?;
+    git_output(path, &["fetch"])?;
     Ok(())
 }
 
@@ -68,25 +88,24 @@ pub fn root_path() -> Result<PathBuf> {
 
 /// stash listを取得
 pub fn stash_list(path: &PathBuf) -> Result<String> {
-    execute_string(path, "git", &["stash", "list", "--format=%gd|%H|%gs"])
+    git_string(path, &["stash", "list", "--format=%gd|%H|%gs"])
 }
 
 /// HEADを取得
 pub fn get_head(path: &PathBuf) -> Result<String> {
-    execute_string(path, "git", &["rev-parse", "HEAD"])
+    git_string(path, &["rev-parse", "HEAD"])
 }
 
 /// Git pull コマンド
 pub fn pull(path: &PathBuf) -> Result<()> {
-    execute_output(path, "git", &["pull"])?;
+    git_output(path, &["pull"])?;
     Ok(())
 }
 
 /// Git Showを実行し各コミットのHunkを取得
 pub fn show_commit(path: &PathBuf, commit_hash: &str) -> Result<String> {
-    execute_string(
+    git_string(
         path,
-        "git",
         &[
             "show",
             "--no-color",
@@ -98,12 +117,44 @@ pub fn show_commit(path: &PathBuf, commit_hash: &str) -> Result<String> {
     )
 }
 
-pub fn show_diff(path: &PathBuf) -> Result<String> {
-    execute_string(path, "git", &["diff", "--no-color"])
+pub fn show_diff(path: &Path) -> Result<String> {
+    git_raw_string(path, &["diff", "--no-color"])
 }
 
-pub fn show_staged_diff(path: &PathBuf) -> Result<String> {
-    execute_string(path, "git", &["diff", "--no-color", "--cached"])
+pub fn show_staged_diff(path: &Path) -> Result<String> {
+    git_raw_string(path, &["diff", "--no-color", "--cached"])
+}
+
+pub fn apply_cached_patch(path: &Path, patch: &str, reverse: bool) -> Result<()> {
+    let args = if reverse {
+        vec!["apply", "--cached", "--reverse"]
+    } else {
+        vec!["apply", "--cached"]
+    };
+    let mut child = Command::new("git")
+        .args(args)
+        .current_dir(path)
+        .stdin(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .as_mut()
+        .ok_or_eyre("failed to open git stdin")?
+        .write_all(patch.as_bytes())?;
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("{}", stderr.trim());
+    }
+    Ok(())
+}
+
+pub fn add_file(path: &Path, file: &str) -> Result<Output> {
+    git_output(path, &["add", file])
+}
+
+pub fn restore_stage(path: &Path, file: &str) -> Result<Output> {
+    git_output(path, &["restore", "--staged", file])
 }
 
 pub fn apply_cached_patch(path: &PathBuf, patch: &str, reverse: bool) -> Result<()> {
