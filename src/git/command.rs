@@ -65,10 +65,7 @@ pub fn log(path: &PathBuf) -> Result<String> {
 
 /// Branch取得
 pub fn branch(path: &PathBuf) -> Result<String> {
-    git_string(
-        path,
-        &["branch", "--format=%(HEAD)%09%(refname:short)"],
-    )
+    git_string(path, &["branch", "--format=%(HEAD)%09%(refname:short)"])
 }
 
 /// fetchの実行
@@ -155,24 +152,4 @@ pub fn add_file(path: &Path, file: &str) -> Result<Output> {
 
 pub fn restore_stage(path: &Path, file: &str) -> Result<Output> {
     git_output(path, &["restore", "--staged", file])
-}
-
-pub fn apply_cached_patch(path: &PathBuf, patch: &str, reverse: bool) -> Result<()> {
-    let args = if reverse {
-        vec!["apply", "--cached", "--reverse"]
-    } else {
-        vec!["apply", "--cached"]
-    };
-    let mut child = Command::new("git")
-        .args(args)
-        .current_dir(path)
-        .stdin(Stdio::piped())
-        .spawn()?;
-    child
-        .stdin
-        .as_mut()
-        .ok_or_eyre("failed to open git stdin")?
-        .write_all(patch.as_bytes())?;
-    let _ = child.wait_with_output()?;
-    Ok(())
 }

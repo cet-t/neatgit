@@ -69,23 +69,18 @@ pub fn exec_toggle_hunk_stage(
         };
     });
 }
-
 pub fn exec_stage_file(git: GitService, sender: Sender<Message>, file: impl Into<String>) {
     let file = file.into();
-    thread::spawn(move || {
-        match git.stage_file(&file) {
-            Ok(st) => sender.send(Message::GitFinished(st)),
-            Err(e) => sender.send(Message::GitFailed(e)),
-        }
+    thread::spawn(move || match git.stage_file(&file) {
+        Ok(st) => sender.send(Message::GitFinished(st)),
+        Err(e) => sender.send(Message::GitFailed(e)),
     });
 }
 
-pub fn exec_unstage_file(git: GitService, sender: Sender<Message>, file: impl Into<String> ) {
+pub fn exec_unstage_file(git: GitService, sender: Sender<Message>, file: impl Into<String>) {
     let file = file.into();
-    thread::spawn(move || {
-        match git.unstage_file(&file) {
-            Ok(st) => sender.send(Message::GitFinished(st)),
-            Err(e) => sender.send(Message::GitFailed(e)),
-        }
+    thread::spawn(move || match git.unstage_file(&file) {
+        Ok(st) => sender.send(Message::GitFinished(st)),
+        Err(e) => sender.send(Message::GitFailed(e)),
     });
 }

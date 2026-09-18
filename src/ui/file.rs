@@ -20,8 +20,7 @@ use crate::{
 /// ファイル画面の描画
 pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
     //  レイアウト設定
-    let [top, bottom] =
-        Layout::vertical([Constraint::Length(7), Constraint::Min(0)]).areas(area);
+    let [top, bottom] = Layout::vertical([Constraint::Length(7), Constraint::Min(0)]).areas(area);
     let [left, right] =
         Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(bottom);
 
@@ -151,10 +150,72 @@ fn select_diff_file_view<'a>(
         .find(|&x| x.file.old_name == Some(file_path.to_string_lossy().to_string()))
 }
 
-/// ファイル状態を記号に変換
-fn convert_file_state(_file: &GitFile) -> &str {
-    todo!()
+/// FileStatus を対応する 1 文字の文字列/記号に変換する
+fn status_to_char(status: FileStatus) -> &'static str {
+    match status {
+        FileStatus::Unmodified => " ",
+        FileStatus::Modified => "M",
+        FileStatus::Added => "A",
+        FileStatus::Deleted => "D",
+        FileStatus::Renamed => "R",
+        FileStatus::Copied => "C",
+        FileStatus::Untracked => "?",
+        FileStatus::Conflicted => "U",
+    }
+}
+
+/// ファイル状態を記号（例: "MM", "A ", " M", "??" など）に変換
+pub fn convert_file_state(file: &GitFile) -> String {
+    format!(
+        "{}{}",
+        status_to_char(file.index_status),
+        status_to_char(file.worktree_status)
+    )
 }
 
 /// Hunkラインを作成
 fn create_hunk_line() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn test_convert_file_state() {
+        let file = GitFile {
+            path: PathBuf::from("test.txt"),
+            index_status: FileStatus::Modified,
+            worktree_status: FileStatus::Modified,
+        };
+        assert_eq!(convert_file_state(&file), "MM");
+
+        let file = GitFile {
+            path: PathBuf::from("test.txt"),
+            index_status: FileStatus::Added,
+            worktree_status: FileStatus::Unmodified,
+        };
+        assert_eq!(convert_file_state(&file), "A ");
+
+        let file = GitFile {
+            path: PathBuf::from("test.txt"),
+            index_status: FileStatus::Unmodified,
+            worktree_status: FileStatus::Modified,
+        };
+        assert_eq!(convert_file_state(&file), " M");
+
+        let file = GitFile {
+            path: PathBuf::from("test.txt"),
+            index_status: FileStatus::Untracked,
+            worktree_status: FileStatus::Untracked,
+        };
+        assert_eq!(convert_file_state(&file), "??");
+
+        let file = GitFile {
+            path: PathBuf::from("test.txt"),
+            index_status: FileStatus::Conflicted,
+            worktree_status: FileStatus::Conflicted,
+        };
+        assert_eq!(convert_file_state(&file), "UU");
+    }
+}
