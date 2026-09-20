@@ -40,7 +40,21 @@ impl GitService {
 
     /// worktreeのdiffを取得
     pub fn load_file_diff(&self) -> Result<Vec<DiffFile>> {
-        parse_patch(&command::show_diff(&self.root_path)?)
+        let mut files = parse_patch(&command::show_diff(&self.root_path)?)?;
+        let untracked = parse_file(command::status(&self.root_path)?);
+
+        for file in untracked.into_iter().filter(|file| {
+            file.index_status == crate::git::model::FileStatus::Untracked
+                && file.worktree_status == crate::git::model::FileStatus::Untracked
+        }) {
+            let path = file.path.to_string_lossy();
+            files.extend(parse_patch(&command::show_untracked_diff(
+                &self.root_path,
+                path.as_ref(),
+            )?)?);
+        }
+
+        Ok(files)
     }
 
     /// indexのdiffを取得

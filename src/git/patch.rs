@@ -33,6 +33,11 @@ pub fn create_hunk_patch(view: &DiffFileView, index: usize) -> String {
         .unwrap_or_else(|| "/dev/null".to_string());
 
     let mut patch = format!("diff --git a/{path} b/{path}\n");
+    if let Some(mode) = &view.file.new_file_mode {
+        patch.push_str("new file mode ");
+        patch.push_str(mode);
+        patch.push('\n');
+    }
     if !view.file.index.is_empty() {
         patch.push_str("index ");
         patch.push_str(&view.file.index);
@@ -95,6 +100,8 @@ mod tests {
                 old_name: Some("src/example.rs".to_string()),
                 new_name: Some("src/example.rs".to_string()),
                 index: "1234567..89abcde 100644".to_string(),
+                new_file_mode: None,
+                is_binary: false,
                 hunks: vec![Hunk {
                     header: HunkHeader {
                         old_start: 10,
@@ -144,6 +151,8 @@ index 1234567..89abcde 100644
                 old_name: Some("src/example.rs".to_string()),
                 new_name: Some("src/example.rs".to_string()),
                 index: "1234567..89abcde 100644".to_string(),
+                new_file_mode: None,
+                is_binary: false,
                 hunks: vec![Hunk {
                     header: HunkHeader {
                         old_start: 1,
@@ -178,6 +187,8 @@ index 1234567..89abcde 100644
                 old_name: None,
                 new_name: Some("new.txt".to_string()),
                 index: "0000000..1234567 100644".to_string(),
+                new_file_mode: Some("100644".to_string()),
+                is_binary: false,
                 hunks: vec![Hunk {
                     header: HunkHeader {
                         old_start: 0,
@@ -199,6 +210,8 @@ index 1234567..89abcde 100644
                 old_name: Some("old.txt".to_string()),
                 new_name: None,
                 index: "1234567..0000000 100644".to_string(),
+                new_file_mode: None,
+                is_binary: false,
                 hunks: vec![Hunk {
                     header: HunkHeader {
                         old_start: 1,
@@ -217,6 +230,7 @@ index 1234567..89abcde 100644
         );
 
         assert!(added.contains("diff --git a/new.txt b/new.txt\n"));
+        assert!(added.contains("new file mode 100644\n"));
         assert!(added.contains("--- /dev/null\n+++ b/new.txt\n"));
         assert!(deleted.contains("diff --git a/old.txt b/old.txt\n"));
         assert!(deleted.contains("--- a/old.txt\n+++ /dev/null\n"));

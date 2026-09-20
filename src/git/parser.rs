@@ -318,6 +318,18 @@ pub fn parse_patch(output: &str) -> Result<Vec<DiffFile>> {
     for line in output.lines() {
         match state {
             State::File => {
+                // バイナリ差分には Hunk がないため、次の diff ヘッダーで
+                // 現在のファイルを確定させる必要がある。
+                if line.starts_with("diff --git ")
+                    && current_file.as_ref().is_some_and(has_diff_content)
+                {
+                    files.push(
+                        current_file
+                            .take()
+                            .ok_or_eyre("failed unwrap current_file")?,
+                    );
+                    current_file = Some(DiffFile::default());
+                }
                 let _ = parse_diff_file(line, &mut state, &mut current_file, &mut current_hunk);
             }
             State::Hunk => {
@@ -340,10 +352,21 @@ pub fn parse_patch(output: &str) -> Result<Vec<DiffFile>> {
             .push(hunk);
     }
 
-    if let Some(file) = current_file.take() {
+    if let Some(file) = current_file.take()
+        && has_diff_content(&file)
+    {
         files.push(file);
     }
     Ok(files)
+}
+
+fn has_diff_content(file: &DiffFile) -> bool {
+    file.old_name.is_some()
+        || file.new_name.is_some()
+        || !file.index.is_empty()
+        || file.new_file_mode.is_some()
+        || file.is_binary
+        || !file.hunks.is_empty()
 }
 
 fn is_numstat_line(line: &str) -> bool {
@@ -369,7 +392,17 @@ fn parse_diff_file(
     current_file: &mut Option<DiffFile>,
     current_hunk: &mut Option<Hunk>,
 ) -> Result<()> {
-    if line.starts_with("@@ ") {
+    if let Some((old_name, new_name)) = parse_diff_header(line) {
+        let file = current_file.as_mut().ok_or_eyre("")?;
+        file.old_name = Some(old_name);
+        file.new_name = Some(new_name);
+    } else if let Some(mode) = line.strip_prefix("new file mode ") {
+        let file = current_file.as_mut().ok_or_eyre("")?;
+        file.old_name = None;
+        file.new_file_mode = Some(mode.to_string());
+    } else if line.starts_with("Binary files ") {
+        current_file.as_mut().ok_or_eyre("")?.is_binary = true;
+    } else if line.starts_with("@@ ") {
         *state = State::Hunk;
         // Hunkヘッダーの解析
         *current_hunk = Some(Hunk::new(parse_hunk_header(line)?));
@@ -408,6 +441,17 @@ fn parse_diff_file(
         }
     }
     Ok(())
+}
+
+/// `diff --git a/path b/path` のパスを取り出す。
+/// 現在の差分パーサーと同様、Git が引用しない通常のパスを対象とする。
+fn parse_diff_header(line: &str) -> Option<(String, String)> {
+    let body = line.strip_prefix("diff --git ")?;
+    let (old_name, new_name) = body.split_once(" b/")?;
+    Some((
+        old_name.strip_prefix("a/")?.to_string(),
+        new_name.to_string(),
+    ))
 }
 
 /// git showのHunk解析用の関数
@@ -1060,5 +1104,43 @@ index 917b452..787ba72 100644
         let files = parse_patch(output).expect("failed parse patch");
         assert_eq!(files[0].old_name, Some("src/git/service.rs".to_string()));
         assert_eq!(files[1].old_name, Some("src/input.rs".to_string()));
+    }
+
+    #[test]
+    fn test_parse_patch_new_binary_file() {
+        let output = "\
+diff --git a/image.png b/image.png
+new file mode 100644
+index 0000000..1234567
+Binary files /dev/null and b/image.png differ
+";
+
+        let files = parse_patch(output).expect("parse binary patch");
+
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].old_name, None);
+        assert_eq!(files[0].new_name.as_deref(), Some("image.png"));
+        assert_eq!(files[0].new_file_mode.as_deref(), Some("100644"));
+        assert!(files[0].is_binary);
+        assert!(files[0].hunks.is_empty());
+    }
+
+    #[test]
+    fn test_parse_patch_keeps_consecutive_binary_files() {
+        let output = "\
+diff --git a/first.bin b/first.bin
+index 1111111..2222222 100644
+Binary files a/first.bin and b/first.bin differ
+diff --git a/second.bin b/second.bin
+index 3333333..4444444 100644
+Binary files a/second.bin and b/second.bin differ
+";
+
+        let files = parse_patch(output).expect("parse binary patches");
+
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].new_name.as_deref(), Some("first.bin"));
+        assert_eq!(files[1].new_name.as_deref(), Some("second.bin"));
+        assert!(files.iter().all(|file| file.is_binary));
     }
 }

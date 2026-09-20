@@ -122,6 +122,22 @@ pub fn show_staged_diff(path: &Path) -> Result<String> {
     git_raw_string(path, &["diff", "--no-color", "--cached"])
 }
 
+/// 未追跡ファイルを空ファイルとの差分として取得する。
+/// `git diff --no-index` は差分がある場合に終了コード 1 を返す。
+pub fn show_untracked_diff(path: &Path, file: &str) -> Result<String> {
+    let output = Command::new("git")
+        .current_dir(path)
+        .args(["diff", "--no-index", "--no-color", "--", "/dev/null", file])
+        .output()?;
+
+    if !output.status.success() && output.status.code() != Some(1) {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("{}", stderr.trim());
+    }
+
+    Ok(String::from_utf8(output.stdout)?)
+}
+
 pub fn apply_cached_patch(path: &Path, patch: &str, reverse: bool) -> Result<()> {
     let args = if reverse {
         vec!["apply", "--cached", "--reverse"]

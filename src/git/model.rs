@@ -75,6 +75,10 @@ pub struct DiffFile {
     pub old_name: Option<String>,
     pub new_name: Option<String>,
     pub index: String,
+    /// `new file mode` 行に含まれるファイルモード。
+    pub new_file_mode: Option<String>,
+    /// Git がバイナリ差分として扱ったファイルかどうか。
+    pub is_binary: bool,
     pub hunks: Vec<Hunk>,
 }
 

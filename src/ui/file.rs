@@ -55,7 +55,9 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
 
     // インデックスHunk表示用ペイン
     let staged_hunks_pane = Paragraph::new(if let Some(file) = s_file {
-        if state.focus == FileScreenFocus::StagedHunks {
+        if file.file.is_binary {
+            vec!["Binary file; contents are not displayed.".into()]
+        } else if state.focus == FileScreenFocus::StagedHunks {
             create_diff_hunks(
                 &file.file,
                 file.get_selected_hunk(s_cursor_index),
@@ -90,7 +92,9 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
 
     // 未インデックスHunk表示用ペイン
     let unstaged_hunks_pane = Paragraph::new(if let Some(file) = u_file {
-        if state.focus == FileScreenFocus::UnstagedHunks {
+        if file.file.is_binary {
+            vec!["Binary file; contents are not displayed.".into()]
+        } else if state.focus == FileScreenFocus::UnstagedHunks {
             create_diff_hunks(
                 &file.file,
                 file.get_selected_hunk(u_cursor_index),
@@ -145,9 +149,7 @@ fn select_diff_file_view<'a>(
     file: Option<&GitFile>,
 ) -> Option<&'a DiffFileView> {
     let file_path = &file?.path;
-    files
-        .iter()
-        .find(|&x| x.file.old_name == Some(file_path.to_string_lossy().to_string()))
+    files.iter().find(|view| view.matches_path(file_path))
 }
 
 /// FileStatus を対応する 1 文字の文字列/記号に変換する
