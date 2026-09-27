@@ -552,6 +552,26 @@ fn select_file(app: &mut Application) -> Result<()> {
     let file = files
         .get(*index)
         .ok_or_eyre("failed to get files from git repository")?;
+    let u_view = app
+        .app_state
+        .ui_state
+        .file_screen_state
+        .unstaged_view
+        .iter()
+        .find(|view| view.matches_path(&file.path));
+    let s_view = app
+        .app_state
+        .ui_state
+        .file_screen_state
+        .staged_view
+        .iter()
+        .find(|view| view.matches_path(&file.path));
+
+    // バイナリファイルの場合はフォーカス移動なし
+    if u_view.is_some_and(|v| v.file.is_binary) || s_view.is_some_and(|v| v.file.is_binary) {
+        return Ok(());
+    }
+
     if file.index_status != FileStatus::Unmodified && file.worktree_status == FileStatus::Unmodified
     {
         *focus = FileScreenFocus::StagedHunks;
