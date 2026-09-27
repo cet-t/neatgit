@@ -4,7 +4,7 @@ use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
     style::{Style, Stylize},
-    text::Span,
+    text::{Line, Span},
     widgets::{Block, BorderType, List, ListItem, ListState, Paragraph},
 };
 
@@ -51,7 +51,7 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
                     Style::new()
                 }),
         )
-        .highlight_style(Style::new().on_light_green());
+        .highlight_style(Style::new().black().on_green());
 
     // インデックスHunk表示用ペイン
     let staged_hunks_pane = Paragraph::new(if let Some(file) = s_file {
@@ -130,17 +130,56 @@ fn create_index_file_list(files: &[GitFile]) -> Vec<ListItem<'_>> {
 
 /// ファイルの表示行を生成
 fn create_file_item_line<'a>(file: &'a GitFile) -> ListItem<'a> {
-    ListItem::new({
-        if file.index_status != FileStatus::Unmodified
-            && file.worktree_status != FileStatus::Unmodified
-        {
-            Span::from(format!("◐  {}", file.path.to_string_lossy())).yellow()
-        } else if file.index_status != FileStatus::Unmodified {
-            Span::from(format!("●  {}", file.path.to_string_lossy())).blue()
-        } else {
-            Span::from(format!("○  {}", file.path.to_string_lossy()))
-        }
-    })
+    ListItem::new(Line::from(vec![
+        status_to_mark(file),
+        Span::from(" "),
+        create_colored_file_path(file),
+    ]))
+}
+
+fn status_to_mark<'a>(file: &'a GitFile) -> Span<'a> {
+    // 新規ファイル
+    if file.index_status == FileStatus::Untracked && file.worktree_status == FileStatus::Untracked {
+        Span::from(format!(
+            "{}{}",
+            status_to_char(file.worktree_status),
+            status_to_char(file.index_status)
+        ))
+        .red()
+    // worktreeとindex両方に変更があるファイル
+    } else if file.index_status != FileStatus::Unmodified
+        && file.worktree_status != FileStatus::Unmodified
+    {
+        Span::from(format!(
+            "{}{}",
+            status_to_char(file.worktree_status),
+            status_to_char(file.index_status)
+        ))
+        .yellow()
+    // indexのみにステージされたファイル
+    } else if file.index_status != FileStatus::Unmodified {
+        Span::from(format!(
+            "{}{}",
+            status_to_char(file.worktree_status),
+            status_to_char(file.index_status)
+        ))
+        .blue()
+    } else {
+        Span::from(format!(
+            "{}{}",
+            status_to_char(file.worktree_status),
+            status_to_char(file.index_status)
+        ))
+        .white()
+    }
+}
+
+fn create_colored_file_path(file: &GitFile) -> Span<'_> {
+    if file.index_status == FileStatus::Modified || file.index_status == FileStatus::Added {
+        Span::from(file.path.to_string_lossy().to_string()).blue()
+    } else {
+        Span::from(file.path.to_string_lossy().to_string()).white()
+    }
 }
 
 /// DiffFileView配列からPath名と同一のものを一つ選ぶ
@@ -155,7 +194,7 @@ fn select_diff_file_view<'a>(
 /// FileStatus を対応する 1 文字の文字列/記号に変換する
 fn status_to_char(status: FileStatus) -> &'static str {
     match status {
-        FileStatus::Unmodified => " ",
+        FileStatus::Unmodified => "_",
         FileStatus::Modified => "M",
         FileStatus::Added => "A",
         FileStatus::Deleted => "D",
@@ -174,9 +213,6 @@ pub fn convert_file_state(file: &GitFile) -> String {
         status_to_char(file.worktree_status)
     )
 }
-
-/// Hunkラインを作成
-fn create_hunk_line() {}
 
 #[cfg(test)]
 mod tests {
