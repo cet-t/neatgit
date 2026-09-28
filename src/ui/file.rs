@@ -51,7 +51,7 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
                     Style::new()
                 }),
         )
-        .highlight_style(Style::new().black().on_green());
+        .highlight_style(Style::new().on_green().black());
 
     // インデックスHunk表示用ペイン
     let staged_hunks_pane = Paragraph::new(if let Some(file) = s_file {
