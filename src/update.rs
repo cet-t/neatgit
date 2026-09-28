@@ -616,7 +616,9 @@ fn toggle_stage(app: &mut Application) -> Result<()> {
         FileScreenFocus::Files => {
             let files = &app.app_state.repo_state.files;
             let state = &app.app_state.ui_state.file_screen_state;
-            let file = files.get(state.file_select.selected_index).ok_or_eyre("failed get selected file")?;
+            let file = files
+                .get(state.file_select.selected_index)
+                .ok_or_eyre("failed get selected file")?;
             toggle_selected_file_stage(app, file.worktree_status == FileStatus::Unmodified)
         }
     }
@@ -638,7 +640,9 @@ fn selected_diff_is_binary(app: &Application, staged: bool) -> bool {
 fn toggle_selected_file_stage(app: &mut Application, unstage: bool) -> Result<()> {
     let files = &app.app_state.repo_state.files;
     let state = &app.app_state.ui_state.file_screen_state;
-    let file = files.get(state.file_select.selected_index).ok_or_eyre("failed get selected file")?;
+    let file = files
+        .get(state.file_select.selected_index)
+        .ok_or_eyre("failed get selected file")?;
     let path = file.path.to_string_lossy().to_string();
 
     if unstage {
