@@ -7,6 +7,12 @@
 // dispatcher.
 
 use color_eyre::eyre::{OptionExt, Result};
+use crossterm::event::KeyEvent;
+use ratatui::{
+    style::Stylize,
+    widgets::{Block, BorderType},
+};
+use ratatui_textarea::TextArea;
 
 use crate::{
     app::Application,
@@ -51,6 +57,8 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::ToggleStage => toggle_stage(app),
         Message::FocusLeft => focus_left(app),
         Message::FocusRight => focus_right(app),
+        Message::UpdateTextArea(key) => update_textarea(app, key),
+        Message::Commit(message) => commit(app, &message),
         _ => Ok(()),
     }
 }
@@ -307,7 +315,14 @@ fn open_branch_create_dialog(app: &mut Application) -> Result<()> {
 /// Commitダイアログを開く
 fn open_commit_dialog(app: &mut Application) -> Result<()> {
     let state = CommitDialogState {};
-    app.app_state.ui_state.dialog = Some(Dialog::Commit(state));
+    let mut textarea = TextArea::default();
+    textarea.set_block(
+        Block::bordered()
+            .cyan()
+            .border_type(BorderType::Rounded)
+            .title(" Commit Message "),
+    );
+    app.app_state.ui_state.dialog = Some(Dialog::Commit { state, textarea });
     Ok(())
 }
 
@@ -731,6 +746,18 @@ fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
         .file_screen_state
         .unstaged_cursor
         .selected_index = 0;
+    Ok(())
+}
+
+fn update_textarea(app: &mut Application, key: KeyEvent) -> Result<()> {
+    if let Some(Dialog::Commit { state: _, textarea }) = app.app_state.ui_state.dialog.as_mut() {
+        textarea.input(key);
+    }
+    Ok(())
+}
+
+fn commit(app: &Application, message: &str) -> Result<()> {
+    runner::exec_commit(app.git_service.clone(), app.sender.clone(), message);
     Ok(())
 }
 

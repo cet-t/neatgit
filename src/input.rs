@@ -1,5 +1,6 @@
 //! ユーザーからのインプットに関するモジュール
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui_textarea::TextArea;
 
 use crate::{
     message::Message,
@@ -37,7 +38,9 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
         // 各ダイアログ固有のキーバインド
         match dialog {
             Dialog::CommandPalette(state) => handle_command_palette_event(event, state),
-            Dialog::Commit(state) => handle_commit_dialog_event(event, state),
+            Dialog::Commit { state, textarea } => {
+                handle_commit_dialog_event(event, state, &textarea)
+            }
             Dialog::BranchCreate(state) => handle_branch_create_dialog_event(event, state),
             Dialog::Progress(_) => Message::None,
         }
@@ -89,8 +92,21 @@ fn handle_command_palette_event(_event: &KeyEvent, _dialog: &CommandDialogState)
 }
 
 /// Commit Dialogのキーバインドを定義
-fn handle_commit_dialog_event(_event: &KeyEvent, _dialog: &CommitDialogState) -> Message {
-    Message::None
+fn handle_commit_dialog_event(
+    event: &KeyEvent,
+    _dialog: &CommitDialogState,
+    textarea: &TextArea,
+) -> Message {
+    match event.code {
+        KeyCode::Char('s') => {
+            if event.modifiers.contains(KeyModifiers::CONTROL) {
+                Message::Commit(textarea.lines().join("\n")) // Ctl + Enterでコミット実行
+            } else {
+                Message::UpdateTextArea(*event)
+            }
+        }
+        _ => Message::UpdateTextArea(*event),
+    }
 }
 
 /// Branch Create Dialogのキーバインドを定義
@@ -149,6 +165,7 @@ fn handle_file_screen_event(
             KeyCode::Char('k') => Message::SelectPrev,
             KeyCode::Enter => Message::FileSelected,
             KeyCode::Char('u') => Message::ToggleStage,
+            KeyCode::Char('C') => Message::OpenCommitDialog,
             _ => Message::None,
         },
         FileScreenFocus::StagedHunks => match event.code {

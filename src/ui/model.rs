@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use ratatui_textarea::TextArea;
+
 use crate::git::model::{CommitDetail, DiffFile, GitFile};
 
 // UIの状態を保持する構造体
@@ -227,7 +229,10 @@ pub enum Screen {
 #[derive(Debug)]
 pub enum Dialog {
     CommandPalette(CommandDialogState),
-    Commit(CommitDialogState),
+    Commit {
+        state: CommitDialogState,
+        textarea: TextArea<'static>,
+    },
     BranchCreate(BranchDialogState),
     Progress(ProgressDialogState),
 }

@@ -54,4 +54,5 @@ pub fn render(frame: &mut Frame, app: &Application) {
 
     dialog::progress::render(frame, app, frame.area());
     dialog::command_pad::render(frame, app, frame.area());
+    dialog::commit::render(frame, app, frame.area());
 }

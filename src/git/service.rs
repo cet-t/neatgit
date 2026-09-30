@@ -94,6 +94,12 @@ impl GitService {
         command::restore_stage(&self.root_path, file)?;
         self.load_repository_state()
     }
+
+    /// コミット実行し新ステータスを読み込む
+    pub fn commit(&self, message: &str) -> Result<RepositoryState> {
+        command::commit(&self.root_path, message)?;
+        self.load_repository_state()
+    }
 }
 
 // Git root pathの取得
