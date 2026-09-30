@@ -84,3 +84,11 @@ pub fn exec_unstage_file(git: GitService, sender: Sender<Message>, file: impl In
         Err(e) => sender.send(Message::GitFailed(e)),
     });
 }
+
+pub fn exec_commit(git: GitService, sender: Sender<Message>, message: impl Into<String>) {
+    let message = message.into();
+    thread::spawn(move || match git.commit(&message) {
+        Ok(st) => sender.send(Message::GitFinished(st)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}

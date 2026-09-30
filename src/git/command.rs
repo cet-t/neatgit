@@ -169,3 +169,7 @@ pub fn add_file(path: &Path, file: &str) -> Result<Output> {
 pub fn restore_stage(path: &Path, file: &str) -> Result<Output> {
     git_output(path, &["restore", "--staged", file])
 }
+
+pub fn commit(path: &Path, message: &str) -> Result<Output> {
+    git_output(path, &["commit", "-m", message])
+}

@@ -1,7 +1,7 @@
 //! 各UIが発信するメッセージを定義するモジュール
 
 use color_eyre::eyre::Error;
-use crossterm::event::Event;
+use crossterm::event::{Event, KeyEvent};
 
 use crate::{
     git::model::{CommitDetail, DiffFile, RepositoryState},
@@ -78,6 +78,8 @@ pub enum Message {
     InputBranchName(String),
     /// コミットコメント入力を受けつける
     InputCommitComment(String),
+    /// テキストエリアの更新
+    UpdateTextArea(KeyEvent),
 
     // ──────────────────────────────
     // Git 操作
