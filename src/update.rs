@@ -20,7 +20,8 @@ use crate::{
         common::calc_commit_detail_row,
         model::{
             BranchDialogState, CommandDialogState, CommitDialogState, Dialog, DiffFileView,
-            FileScreenFocus, HunkMeta, Mode, OperationLogKind, ProgressDialogState, Screen,
+            FileScreenFocus, HunkMeta, Mode, OperationLogKind, PendingHunkFocus,
+            ProgressDialogState, Screen,
         },
     },
 };
@@ -62,6 +63,25 @@ fn quit(app: &mut Application) -> Result<()> {
 
 /// Git処理の正常完了
 fn finish_git(state: RepositoryState, app: &mut Application) -> Result<()> {
+    let selected_path = app
+        .app_state
+        .repo_state
+        .files
+        .get(
+            app.app_state
+                .ui_state
+                .file_screen_state
+                .file_select
+                .selected_index,
+        )
+        .map(|file| file.path.clone());
+    let pending_hunk_focus = app
+        .app_state
+        .ui_state
+        .file_screen_state
+        .pending_hunk_focus
+        .take();
+
     app.app_state.repo_state = state;
     app.app_state.ui_state.dialog = None;
     app.app_state.ui_state.add_log(
@@ -69,35 +89,99 @@ fn finish_git(state: RepositoryState, app: &mut Application) -> Result<()> {
         OperationLogKind::Normal,
     );
     if app.app_state.ui_state.current_screen == Screen::File {
-        runner::exec_get_file_diff(app.git_service.clone(), app.sender.clone());
-        runner::exec_get_staged_file_diff(app.git_service.clone(), app.sender.clone());
-        let index = &app
-            .app_state
+        let target_path = pending_hunk_focus
+            .as_ref()
+            .map(|pending| &pending.path)
+            .or(selected_path.as_ref());
+        if let Some(path) = target_path {
+            if let Some(index) = app
+                .app_state
+                .repo_state
+                .files
+                .iter()
+                .position(|file| file.path == *path)
+            {
+                app.app_state
+                    .ui_state
+                    .file_screen_state
+                    .file_select
+                    .selected_index = index;
+            }
+        }
+        app.app_state
             .ui_state
             .file_screen_state
             .file_select
-            .selected_index;
-        let files = &app.app_state.repo_state.files;
-        let focus = &mut app.app_state.ui_state.file_screen_state.focus;
-        let file = files
-            .get(*index)
-            .ok_or_eyre("failed to get files from git repository")?;
-        if file.worktree_status == FileStatus::Unmodified
-            && *focus == FileScreenFocus::UnstagedHunks
-        {
-            *focus = FileScreenFocus::StagedHunks;
-        } else if file.index_status == FileStatus::Unmodified
-            && *focus == FileScreenFocus::StagedHunks
-        {
-            *focus = FileScreenFocus::UnstagedHunks;
+            .clamp(app.app_state.repo_state.files.len());
+
+        runner::exec_get_file_diff(app.git_service.clone(), app.sender.clone());
+        runner::exec_get_staged_file_diff(app.git_service.clone(), app.sender.clone());
+        if let Some(pending) = pending_hunk_focus {
+            let focus = app
+                .app_state
+                .repo_state
+                .files
+                .get(
+                    app.app_state
+                        .ui_state
+                        .file_screen_state
+                        .file_select
+                        .selected_index,
+                )
+                .map(|file| {
+                    if pending.is_new_file || hunk_source_is_exhausted(file, pending.source_focus) {
+                        pending.target_focus
+                    } else {
+                        pending.source_focus
+                    }
+                })
+                .unwrap_or(pending.target_focus);
+            set_hunk_focus_to_first_line(app, focus);
+        } else if let Some(file) = app.app_state.repo_state.files.get(
+            app.app_state
+                .ui_state
+                .file_screen_state
+                .file_select
+                .selected_index,
+        ) {
+            let focus = &mut app.app_state.ui_state.file_screen_state.focus;
+            if file.worktree_status == FileStatus::Unmodified
+                && *focus == FileScreenFocus::UnstagedHunks
+            {
+                *focus = FileScreenFocus::StagedHunks;
+            } else if file.index_status == FileStatus::Unmodified
+                && *focus == FileScreenFocus::StagedHunks
+            {
+                *focus = FileScreenFocus::UnstagedHunks;
+            }
         }
     }
     Ok(())
 }
 
+/// 操作元の変更種別が消えた場合、そのペインに表示すべき Hunk は残っていない。
+fn hunk_source_is_exhausted(file: &crate::git::model::GitFile, focus: FileScreenFocus) -> bool {
+    match focus {
+        FileScreenFocus::UnstagedHunks => file.worktree_status == FileStatus::Unmodified,
+        FileScreenFocus::StagedHunks => file.index_status == FileStatus::Unmodified,
+        FileScreenFocus::Files => false,
+    }
+}
+
+fn set_hunk_focus_to_first_line(app: &mut Application, focus: FileScreenFocus) {
+    let state = &mut app.app_state.ui_state.file_screen_state;
+    state.focus = focus;
+    match focus {
+        FileScreenFocus::StagedHunks => state.staged_cursor = Default::default(),
+        FileScreenFocus::UnstagedHunks => state.unstaged_cursor = Default::default(),
+        FileScreenFocus::Files => {}
+    }
+}
+
 /// Git処理の失敗
 fn fail_git(err: color_eyre::eyre::Error, app: &mut Application) -> Result<()> {
     app.app_state.ui_state.dialog = None;
+    app.app_state.ui_state.file_screen_state.pending_hunk_focus = None;
     app.app_state
         .ui_state
         .add_log(format!("Git error: {}", err), OperationLogKind::Error);
@@ -468,6 +552,26 @@ fn select_file(app: &mut Application) -> Result<()> {
     let file = files
         .get(*index)
         .ok_or_eyre("failed to get files from git repository")?;
+    let u_view = app
+        .app_state
+        .ui_state
+        .file_screen_state
+        .unstaged_view
+        .iter()
+        .find(|view| view.matches_path(&file.path));
+    let s_view = app
+        .app_state
+        .ui_state
+        .file_screen_state
+        .staged_view
+        .iter()
+        .find(|view| view.matches_path(&file.path));
+
+    // バイナリファイルの場合はフォーカス移動なし
+    if u_view.is_some_and(|v| v.file.is_binary) || s_view.is_some_and(|v| v.file.is_binary) {
+        return Ok(());
+    }
+
     if file.index_status != FileStatus::Unmodified && file.worktree_status == FileStatus::Unmodified
     {
         *focus = FileScreenFocus::StagedHunks;
@@ -479,6 +583,7 @@ fn select_file(app: &mut Application) -> Result<()> {
 
 fn deselect_file(app: &mut Application) -> Result<()> {
     app.app_state.ui_state.file_screen_state.focus = FileScreenFocus::Files;
+    app.app_state.ui_state.file_screen_state.pending_hunk_focus = None;
     app.app_state
         .ui_state
         .file_screen_state
@@ -495,25 +600,57 @@ fn deselect_file(app: &mut Application) -> Result<()> {
 fn toggle_stage(app: &mut Application) -> Result<()> {
     match app.app_state.ui_state.file_screen_state.focus {
         FileScreenFocus::StagedHunks => {
-            toggle_hunk_stage(app, true)
+            if selected_diff_is_binary(app, true) {
+                toggle_selected_file_stage(app, true)
+            } else {
+                toggle_hunk_stage(app, true)
+            }
         }
         FileScreenFocus::UnstagedHunks => {
-            toggle_hunk_stage(app, false)
+            if selected_diff_is_binary(app, false) {
+                toggle_selected_file_stage(app, false)
+            } else {
+                toggle_hunk_stage(app, false)
+            }
         }
         FileScreenFocus::Files => {
             let files = &app.app_state.repo_state.files;
             let state = &app.app_state.ui_state.file_screen_state;
-            let file = files.get(state.file_select.selected_index).ok_or_eyre("")?;
-            if file.worktree_status != FileStatus::Unmodified {
-                runner::exec_stage_file(app.git_service.clone(), app.sender.clone(), file.path.to_string_lossy().to_string());
-            } else if file.index_status != FileStatus::Unmodified {
-                println!("hoagehoge");
-                runner::exec_unstage_file(app.git_service.clone(), app.sender.clone(), file.path.to_string_lossy().to_string());
-            }
-            Ok(())
+            let file = files
+                .get(state.file_select.selected_index)
+                .ok_or_eyre("failed get selected file")?;
+            toggle_selected_file_stage(app, file.worktree_status == FileStatus::Unmodified)
         }
     }
-    
+}
+
+/// バイナリには Hunk がないため、選択中ならファイル全体を切り替える。
+fn selected_diff_is_binary(app: &Application, staged: bool) -> bool {
+    let state = &app.app_state.ui_state.file_screen_state;
+    let files = &app.app_state.repo_state.files;
+    let view = if staged {
+        state.get_selected_staged_view(files)
+    } else {
+        state.get_selected_unstaged_view(files)
+    };
+    view.is_some_and(|view| view.file.is_binary)
+}
+
+/// `unstage` が true の場合は index から戻し、それ以外は index へ追加する。
+fn toggle_selected_file_stage(app: &mut Application, unstage: bool) -> Result<()> {
+    let files = &app.app_state.repo_state.files;
+    let state = &app.app_state.ui_state.file_screen_state;
+    let file = files
+        .get(state.file_select.selected_index)
+        .ok_or_eyre("failed get selected file")?;
+    let path = file.path.to_string_lossy().to_string();
+
+    if unstage {
+        runner::exec_unstage_file(app.git_service.clone(), app.sender.clone(), path);
+    } else {
+        runner::exec_stage_file(app.git_service.clone(), app.sender.clone(), path);
+    }
+    Ok(())
 }
 
 fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
@@ -523,25 +660,27 @@ fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
         .file_screen_state
         .file_select
         .selected_index;
-    let file = app
+    let file_path = app
         .app_state
         .repo_state
         .files
         .get(file_index)
-        .ok_or_eyre("failed get selected file")?;
+        .ok_or_eyre("failed get selected file")?
+        .path
+        .clone();
     let select_view = {
         let state = &app.app_state.ui_state.file_screen_state;
         if reverse {
             state
                 .staged_view
                 .iter()
-                .find(|f| f.matches_path(&file.path))
+                .find(|f| f.matches_path(&file_path))
                 .ok_or_eyre("faild search unstaged file by file path")?
         } else {
             state
                 .unstaged_view
                 .iter()
-                .find(|f| f.matches_path(&file.path))
+                .find(|f| f.matches_path(&file_path))
                 .ok_or_eyre("faild search unstaged file by file path")?
         }
     };
@@ -558,13 +697,30 @@ fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
             .unstaged_cursor
             .selected_index
     };
-    let patch = create_hunk_patch( &select_view, select_view .get_selected_hunk(index) .ok_or_eyre("failed get selected hunk index")?);
-    runner::exec_toggle_hunk_stage(
-        app.git_service.clone(),
-        app.sender.clone(),
-        patch,
-        reverse,
+    let patch = create_hunk_patch(
+        &select_view,
+        select_view
+            .get_selected_hunk(index)
+            .ok_or_eyre("failed get selected hunk index")?,
     );
+    let is_new_file = select_view.file.old_name.is_none();
+    let source_focus = if reverse {
+        FileScreenFocus::StagedHunks
+    } else {
+        FileScreenFocus::UnstagedHunks
+    };
+    let target_focus = if reverse {
+        FileScreenFocus::UnstagedHunks
+    } else {
+        FileScreenFocus::StagedHunks
+    };
+    app.app_state.ui_state.file_screen_state.pending_hunk_focus = Some(PendingHunkFocus {
+        path: file_path,
+        source_focus,
+        target_focus,
+        is_new_file,
+    });
+    runner::exec_toggle_hunk_stage(app.git_service.clone(), app.sender.clone(), patch, reverse);
     app.app_state
         .ui_state
         .file_screen_state
@@ -581,7 +737,10 @@ fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::service::GitService;
+    use crate::{
+        git::{model::GitFile, service::GitService},
+        ui::model::FileScreenFocus,
+    };
     use std::{path::PathBuf, sync::mpsc};
 
     fn create_test_app() -> Application {
@@ -591,6 +750,28 @@ mod tests {
             git_service: GitService::init(PathBuf::from(".")),
             sender,
             receiver,
+        }
+    }
+
+    fn git_file(path: &str, index_status: FileStatus, worktree_status: FileStatus) -> GitFile {
+        GitFile {
+            path: PathBuf::from(path),
+            index_status,
+            worktree_status,
+        }
+    }
+
+    fn pending_hunk_focus(
+        path: &str,
+        source_focus: FileScreenFocus,
+        target_focus: FileScreenFocus,
+        is_new_file: bool,
+    ) -> PendingHunkFocus {
+        PendingHunkFocus {
+            path: PathBuf::from(path),
+            source_focus,
+            target_focus,
+            is_new_file,
         }
     }
 
@@ -659,15 +840,311 @@ mod tests {
         app.app_state.ui_state.dialog = Some(Dialog::Progress(ProgressDialogState {
             text: "Loading".to_string(),
         }));
+        app.app_state.ui_state.file_screen_state.pending_hunk_focus = Some(pending_hunk_focus(
+            "new-file.txt",
+            FileScreenFocus::UnstagedHunks,
+            FileScreenFocus::StagedHunks,
+            true,
+        ));
         let _ = update(
             Message::GitFailed(color_eyre::eyre::eyre!("Failed")),
             &mut app,
         );
         assert!(app.app_state.ui_state.dialog.is_none());
+        assert!(
+            app.app_state
+                .ui_state
+                .file_screen_state
+                .pending_hunk_focus
+                .is_none()
+        );
         assert_eq!(app.app_state.ui_state.operation_log.len(), 2);
         assert_eq!(
             app.app_state.ui_state.operation_log[1].kind(),
             OperationLogKind::Error
+        );
+    }
+
+    #[test]
+    fn finish_git_restores_staged_hunk_focus_by_path() {
+        let mut app = create_test_app();
+        app.app_state.ui_state.current_screen = Screen::File;
+        app.app_state.repo_state.files = vec![
+            git_file("other.txt", FileStatus::Modified, FileStatus::Modified),
+            git_file("new-file.txt", FileStatus::Untracked, FileStatus::Untracked),
+        ];
+        app.app_state
+            .ui_state
+            .file_screen_state
+            .file_select
+            .selected_index = 1;
+        app.app_state.ui_state.file_screen_state.focus = FileScreenFocus::UnstagedHunks;
+        app.app_state.ui_state.file_screen_state.pending_hunk_focus = Some(pending_hunk_focus(
+            "new-file.txt",
+            FileScreenFocus::UnstagedHunks,
+            FileScreenFocus::StagedHunks,
+            true,
+        ));
+
+        let new_repo_state = RepositoryState {
+            files: vec![
+                git_file("new-file.txt", FileStatus::Added, FileStatus::Unmodified),
+                git_file("other.txt", FileStatus::Modified, FileStatus::Modified),
+            ],
+            ..Default::default()
+        };
+        finish_git(new_repo_state, &mut app).expect("finish staged hunk operation");
+
+        assert_eq!(
+            app.app_state
+                .ui_state
+                .file_screen_state
+                .file_select
+                .selected_index,
+            0
+        );
+        assert_eq!(
+            app.app_state.ui_state.file_screen_state.focus,
+            FileScreenFocus::StagedHunks
+        );
+    }
+
+    #[test]
+    fn finish_git_restores_unstaged_hunk_focus_by_path() {
+        let mut app = create_test_app();
+        app.app_state.ui_state.current_screen = Screen::File;
+        app.app_state.repo_state.files = vec![
+            git_file("other.txt", FileStatus::Modified, FileStatus::Modified),
+            git_file("new-file.txt", FileStatus::Added, FileStatus::Unmodified),
+        ];
+        app.app_state
+            .ui_state
+            .file_screen_state
+            .file_select
+            .selected_index = 1;
+        app.app_state.ui_state.file_screen_state.focus = FileScreenFocus::StagedHunks;
+        app.app_state.ui_state.file_screen_state.pending_hunk_focus = Some(pending_hunk_focus(
+            "new-file.txt",
+            FileScreenFocus::StagedHunks,
+            FileScreenFocus::UnstagedHunks,
+            true,
+        ));
+
+        let new_repo_state = RepositoryState {
+            files: vec![
+                git_file("new-file.txt", FileStatus::Untracked, FileStatus::Untracked),
+                git_file("other.txt", FileStatus::Modified, FileStatus::Modified),
+            ],
+            ..Default::default()
+        };
+        finish_git(new_repo_state, &mut app).expect("finish unstaged hunk operation");
+
+        assert_eq!(
+            app.app_state
+                .ui_state
+                .file_screen_state
+                .file_select
+                .selected_index,
+            0
+        );
+        assert_eq!(
+            app.app_state.ui_state.file_screen_state.focus,
+            FileScreenFocus::UnstagedHunks
+        );
+    }
+
+    #[test]
+    fn finish_git_keeps_existing_unstaged_focus_when_hunks_remain() {
+        let mut app = create_test_app();
+        app.app_state.ui_state.current_screen = Screen::File;
+        app.app_state.repo_state.files = vec![
+            git_file("other.txt", FileStatus::Modified, FileStatus::Modified),
+            git_file("modified.txt", FileStatus::Modified, FileStatus::Modified),
+        ];
+        app.app_state
+            .ui_state
+            .file_screen_state
+            .file_select
+            .selected_index = 1;
+        app.app_state
+            .ui_state
+            .file_screen_state
+            .unstaged_cursor
+            .selected_index = 3;
+        app.app_state
+            .ui_state
+            .file_screen_state
+            .unstaged_cursor
+            .scroll_offset = 2;
+        app.app_state.ui_state.file_screen_state.pending_hunk_focus = Some(pending_hunk_focus(
+            "modified.txt",
+            FileScreenFocus::UnstagedHunks,
+            FileScreenFocus::StagedHunks,
+            false,
+        ));
+
+        finish_git(
+            RepositoryState {
+                files: vec![
+                    git_file("modified.txt", FileStatus::Modified, FileStatus::Modified),
+                    git_file("other.txt", FileStatus::Modified, FileStatus::Modified),
+                ],
+                ..Default::default()
+            },
+            &mut app,
+        )
+        .expect("finish partial stage");
+
+        assert_eq!(
+            app.app_state.ui_state.file_screen_state.focus,
+            FileScreenFocus::UnstagedHunks
+        );
+        assert_eq!(
+            app.app_state
+                .ui_state
+                .file_screen_state
+                .unstaged_cursor
+                .selected_index,
+            0
+        );
+        assert_eq!(
+            app.app_state
+                .ui_state
+                .file_screen_state
+                .unstaged_cursor
+                .scroll_offset,
+            0
+        );
+    }
+
+    #[test]
+    fn finish_git_moves_existing_unstaged_focus_when_hunks_are_exhausted() {
+        let mut app = create_test_app();
+        app.app_state.ui_state.current_screen = Screen::File;
+        app.app_state.repo_state.files = vec![git_file(
+            "modified.txt",
+            FileStatus::Modified,
+            FileStatus::Modified,
+        )];
+        app.app_state.ui_state.file_screen_state.pending_hunk_focus = Some(pending_hunk_focus(
+            "modified.txt",
+            FileScreenFocus::UnstagedHunks,
+            FileScreenFocus::StagedHunks,
+            false,
+        ));
+
+        finish_git(
+            RepositoryState {
+                files: vec![git_file(
+                    "modified.txt",
+                    FileStatus::Modified,
+                    FileStatus::Unmodified,
+                )],
+                ..Default::default()
+            },
+            &mut app,
+        )
+        .expect("finish final stage");
+
+        assert_eq!(
+            app.app_state.ui_state.file_screen_state.focus,
+            FileScreenFocus::StagedHunks
+        );
+    }
+
+    #[test]
+    fn finish_git_keeps_existing_staged_focus_when_hunks_remain() {
+        let mut app = create_test_app();
+        app.app_state.ui_state.current_screen = Screen::File;
+        app.app_state.repo_state.files = vec![git_file(
+            "modified.txt",
+            FileStatus::Modified,
+            FileStatus::Modified,
+        )];
+        app.app_state
+            .ui_state
+            .file_screen_state
+            .staged_cursor
+            .selected_index = 2;
+        app.app_state
+            .ui_state
+            .file_screen_state
+            .staged_cursor
+            .scroll_offset = 1;
+        app.app_state.ui_state.file_screen_state.pending_hunk_focus = Some(pending_hunk_focus(
+            "modified.txt",
+            FileScreenFocus::StagedHunks,
+            FileScreenFocus::UnstagedHunks,
+            false,
+        ));
+
+        finish_git(
+            RepositoryState {
+                files: vec![git_file(
+                    "modified.txt",
+                    FileStatus::Modified,
+                    FileStatus::Modified,
+                )],
+                ..Default::default()
+            },
+            &mut app,
+        )
+        .expect("finish partial unstage");
+
+        assert_eq!(
+            app.app_state.ui_state.file_screen_state.focus,
+            FileScreenFocus::StagedHunks
+        );
+        assert_eq!(
+            app.app_state
+                .ui_state
+                .file_screen_state
+                .staged_cursor
+                .selected_index,
+            0
+        );
+        assert_eq!(
+            app.app_state
+                .ui_state
+                .file_screen_state
+                .staged_cursor
+                .scroll_offset,
+            0
+        );
+    }
+
+    #[test]
+    fn finish_git_moves_existing_staged_focus_when_hunks_are_exhausted() {
+        let mut app = create_test_app();
+        app.app_state.ui_state.current_screen = Screen::File;
+        app.app_state.repo_state.files = vec![git_file(
+            "modified.txt",
+            FileStatus::Modified,
+            FileStatus::Modified,
+        )];
+        app.app_state.ui_state.file_screen_state.pending_hunk_focus = Some(pending_hunk_focus(
+            "modified.txt",
+            FileScreenFocus::StagedHunks,
+            FileScreenFocus::UnstagedHunks,
+            false,
+        ));
+
+        finish_git(
+            RepositoryState {
+                files: vec![git_file(
+                    "modified.txt",
+                    FileStatus::Unmodified,
+                    FileStatus::Modified,
+                )],
+                ..Default::default()
+            },
+            &mut app,
+        )
+        .expect("finish final unstage");
+
+        assert_eq!(
+            app.app_state.ui_state.file_screen_state.focus,
+            FileScreenFocus::UnstagedHunks
         );
     }
 }

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::git::model::{CommitDetail, DiffFile, GitFile};
 
@@ -85,12 +85,21 @@ pub enum Mode {
     Detail,
 }
 
-#[derive(Debug, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FileScreenFocus {
     #[default]
     Files,
     StagedHunks,
     UnstagedHunks,
+}
+
+/// 非同期の Hunk ステージ操作が完了した後に復元する選択とフォーカス情報。
+#[derive(Debug)]
+pub struct PendingHunkFocus {
+    pub path: PathBuf,
+    pub source_focus: FileScreenFocus,
+    pub target_focus: FileScreenFocus,
+    pub is_new_file: bool,
 }
 
 #[derive(Debug, Default)]
@@ -101,6 +110,7 @@ pub struct FileScreenState {
     pub staged_cursor: ListSelection,
     pub unstaged_view: Vec<DiffFileView>,
     pub staged_view: Vec<DiffFileView>,
+    pub pending_hunk_focus: Option<PendingHunkFocus>,
 }
 
 impl FileScreenState {

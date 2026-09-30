@@ -4,7 +4,7 @@ use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
     style::{Style, Stylize},
-    text::Span,
+    text::{Line, Span},
     widgets::{Block, BorderType, List, ListItem, ListState, Paragraph},
 };
 
@@ -20,8 +20,7 @@ use crate::{
 /// ファイル画面の描画
 pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
     //  レイアウト設定
-    let [top, bottom] =
-        Layout::vertical([Constraint::Length(7), Constraint::Min(0)]).areas(area);
+    let [top, bottom] = Layout::vertical([Constraint::Length(7), Constraint::Min(0)]).areas(area);
     let [left, right] =
         Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(bottom);
 
@@ -52,11 +51,13 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
                     Style::new()
                 }),
         )
-        .highlight_style(Style::new().on_light_green());
+        .highlight_style(Style::new().on_green().black());
 
     // インデックスHunk表示用ペイン
     let staged_hunks_pane = Paragraph::new(if let Some(file) = s_file {
-        if state.focus == FileScreenFocus::StagedHunks {
+        if file.file.is_binary {
+            vec!["Binary file; contents are not displayed.".into()]
+        } else if state.focus == FileScreenFocus::StagedHunks {
             create_diff_hunks(
                 &file.file,
                 file.get_selected_hunk(s_cursor_index),
@@ -91,7 +92,9 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
 
     // 未インデックスHunk表示用ペイン
     let unstaged_hunks_pane = Paragraph::new(if let Some(file) = u_file {
-        if state.focus == FileScreenFocus::UnstagedHunks {
+        if file.file.is_binary {
+            vec!["Binary file; contents are not displayed.".into()]
+        } else if state.focus == FileScreenFocus::UnstagedHunks {
             create_diff_hunks(
                 &file.file,
                 file.get_selected_hunk(u_cursor_index),
@@ -127,17 +130,56 @@ fn create_index_file_list(files: &[GitFile]) -> Vec<ListItem<'_>> {
 
 /// ファイルの表示行を生成
 fn create_file_item_line<'a>(file: &'a GitFile) -> ListItem<'a> {
-    ListItem::new({
-        if file.index_status != FileStatus::Unmodified
-            && file.worktree_status != FileStatus::Unmodified
-        {
-            Span::from(format!("◐  {}", file.path.to_string_lossy())).yellow()
-        } else if file.index_status != FileStatus::Unmodified {
-            Span::from(format!("●  {}", file.path.to_string_lossy())).blue()
-        } else {
-            Span::from(format!("○  {}", file.path.to_string_lossy()))
-        }
-    })
+    ListItem::new(Line::from(vec![
+        status_to_mark(file),
+        Span::from(" "),
+        create_colored_file_path(file),
+    ]))
+}
+
+fn status_to_mark<'a>(file: &'a GitFile) -> Span<'a> {
+    // 新規ファイル
+    if file.index_status == FileStatus::Untracked && file.worktree_status == FileStatus::Untracked {
+        Span::from(format!(
+            "{}{}",
+            status_to_char(file.worktree_status),
+            status_to_char(file.index_status)
+        ))
+        .red()
+    // worktreeとindex両方に変更があるファイル
+    } else if file.index_status != FileStatus::Unmodified
+        && file.worktree_status != FileStatus::Unmodified
+    {
+        Span::from(format!(
+            "{}{}",
+            status_to_char(file.worktree_status),
+            status_to_char(file.index_status)
+        ))
+        .yellow()
+    // indexのみにステージされたファイル
+    } else if file.index_status != FileStatus::Unmodified {
+        Span::from(format!(
+            "{}{}",
+            status_to_char(file.worktree_status),
+            status_to_char(file.index_status)
+        ))
+        .blue()
+    } else {
+        Span::from(format!(
+            "{}{}",
+            status_to_char(file.worktree_status),
+            status_to_char(file.index_status)
+        ))
+        .white()
+    }
+}
+
+fn create_colored_file_path(file: &GitFile) -> Span<'_> {
+    if file.index_status == FileStatus::Modified || file.index_status == FileStatus::Added {
+        Span::from(file.path.to_string_lossy().to_string()).blue()
+    } else {
+        Span::from(file.path.to_string_lossy().to_string()).white()
+    }
 }
 
 /// DiffFileView配列からPath名と同一のものを一つ選ぶ
@@ -146,15 +188,72 @@ fn select_diff_file_view<'a>(
     file: Option<&GitFile>,
 ) -> Option<&'a DiffFileView> {
     let file_path = &file?.path;
-    files
-        .iter()
-        .find(|&x| x.file.old_name == Some(file_path.to_string_lossy().to_string()))
+    files.iter().find(|view| view.matches_path(file_path))
 }
 
-/// ファイル状態を記号に変換
-fn convert_file_state(_file: &GitFile) -> &str {
-    todo!()
+/// FileStatus を対応する 1 文字の文字列/記号に変換する
+fn status_to_char(status: FileStatus) -> &'static str {
+    match status {
+        FileStatus::Unmodified => "_",
+        FileStatus::Modified => "M",
+        FileStatus::Added => "A",
+        FileStatus::Deleted => "D",
+        FileStatus::Renamed => "R",
+        FileStatus::Copied => "C",
+        FileStatus::Untracked => "?",
+        FileStatus::Conflicted => "U",
+    }
 }
 
-/// Hunkラインを作成
-fn create_hunk_line() {}
+/// ファイル状態を記号（例: "MM", "A ", " M", "??" など）に変換
+pub fn convert_file_state(file: &GitFile) -> String {
+    format!(
+        "{}{}",
+        status_to_char(file.index_status),
+        status_to_char(file.worktree_status)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn test_convert_file_state() {
+        let file = GitFile {
+            path: PathBuf::from("test.txt"),
+            index_status: FileStatus::Modified,
+            worktree_status: FileStatus::Modified,
+        };
+        assert_eq!(convert_file_state(&file), "MM");
+
+        let file = GitFile {
+            path: PathBuf::from("test.txt"),
+            index_status: FileStatus::Added,
+            worktree_status: FileStatus::Unmodified,
+        };
+        assert_eq!(convert_file_state(&file), "A ");
+
+        let file = GitFile {
+            path: PathBuf::from("test.txt"),
+            index_status: FileStatus::Unmodified,
+            worktree_status: FileStatus::Modified,
+        };
+        assert_eq!(convert_file_state(&file), " M");
+
+        let file = GitFile {
+            path: PathBuf::from("test.txt"),
+            index_status: FileStatus::Untracked,
+            worktree_status: FileStatus::Untracked,
+        };
+        assert_eq!(convert_file_state(&file), "??");
+
+        let file = GitFile {
+            path: PathBuf::from("test.txt"),
+            index_status: FileStatus::Conflicted,
+            worktree_status: FileStatus::Conflicted,
+        };
+        assert_eq!(convert_file_state(&file), "UU");
+    }
+}
