@@ -189,3 +189,8 @@ pub fn commit(path: &Path, message: &str) -> Result<Output> {
 pub fn log_by_branch(path: &Path, branch: &str) -> Result<Output> {
     git_output(path, &["log", branch, "--pretty=format:%H|%P|%an|%as|%s"])
 }
+
+/// ブランチ切り替え
+pub fn switch_branch(path: &Path, branch: &str) -> Result<Output> {
+    git_output(path, &["checkout", branch])
+}

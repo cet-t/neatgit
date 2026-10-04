@@ -104,6 +104,11 @@ impl GitService {
     pub fn load_log_by_branch(&self, branch: &str) -> Result<Vec<Commit>> {
         Ok(parse_log(command::log(&self.root_path, Some(branch))?))
     }
+
+    pub fn switch_branch(&self, branch: &str) -> Result<RepositoryState> {
+        command::switch_branch(&self.root_path, branch)?;
+        self.load_repository_state()
+    }
 }
 
 // Git root pathの取得

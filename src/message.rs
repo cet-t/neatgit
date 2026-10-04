@@ -119,7 +119,7 @@ pub enum Message {
     /// 選択中のスタッシュを削除する（`git stash drop`）
     StashDrop,
     /// 選択中のブランチをチェックアウトする
-    Checkout,
+    Switch,
     /// 選択中のブランチを削除する
     DeleteBranch,
     /// リポジトリの状態を再読み込みする

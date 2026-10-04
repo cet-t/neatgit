@@ -148,6 +148,7 @@ fn handle_branch_screen_event(
             KeyCode::Up => Message::SelectPrev,
             KeyCode::Char('k') => Message::SelectPrev,
             KeyCode::Enter => Message::BranchSelected,
+            KeyCode::Char('s') => Message::Switch,
             _ => Message::None,
         },
         Mode::Detail => match key.code {

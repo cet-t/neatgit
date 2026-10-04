@@ -104,3 +104,11 @@ pub fn exec_load_log_by_branch(
         Err(e) => sender.send(Message::GitFailed(e)),
     });
 }
+
+pub fn exec_switch_branch(git: GitService, sender: Sender<Message>, branch: impl Into<String>) {
+    let branch = branch.into();
+    thread::spawn(move || match git.switch_branch(&branch) {
+        Ok(state) => sender.send(Message::GitFinished(state)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}

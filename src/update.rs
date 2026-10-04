@@ -61,6 +61,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::Commit(message) => commit(app, &message),
         Message::CommitLogFetched(commits) => set_commits(app, commits),
         Message::BranchSelected => select_branch(app),
+        Message::Switch => switch_branch(app),
         _ => Ok(()),
     }
 }
@@ -802,6 +803,7 @@ fn set_commits(app: &mut Application, commits: Vec<Commit>) -> Result<()> {
     Ok(())
 }
 
+/// ブランチの選択
 fn select_branch(app: &mut Application) -> Result<()> {
     let branches = &app.app_state.repo_state.branches;
     let state = &mut app.app_state.ui_state.branch_screen_state;
@@ -812,6 +814,23 @@ fn select_branch(app: &mut Application) -> Result<()> {
         .name;
     state.detail_selection.selected_index = 0;
     runner::exec_load_log_by_branch(app.git_service.clone(), app.sender.clone(), branch_name);
+    Ok(())
+}
+
+/// ブランチの切り替え
+fn switch_branch(app: &Application) -> Result<()> {
+    let branches = &app.app_state.repo_state.branches;
+    let index = app
+        .app_state
+        .ui_state
+        .branch_screen_state
+        .selection
+        .selected_index;
+    let branch_name = &branches
+        .get(index)
+        .ok_or_eyre("failed get branch name")?
+        .name;
+    runner::exec_switch_branch(app.git_service.clone(), app.sender.clone(), branch_name);
     Ok(())
 }
 
