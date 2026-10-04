@@ -3,6 +3,7 @@
 use ratatui::{
     style::Stylize,
     text::{Line, Span},
+    widgets::ListItem,
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -275,6 +276,28 @@ pub fn create_diff_file_lines(file: &DiffFile) -> Vec<Line<'_>> {
         // バリナリファイルである旨の記述
     }
     lines
+}
+
+/// CommitsからList表示用のListItemの配列を作成
+pub fn create_commit_list(commits: &[Commit]) -> Vec<ListItem<'_>> {
+    commits
+        .iter()
+        .map(|x| ListItem::from(Line::from(create_commit_line(x))))
+        .collect()
+}
+
+/// コミットの表示行を作成
+pub fn create_commit_line<'a>(commit: &'a Commit) -> Vec<Span<'a>> {
+    let vec: Vec<Span<'_>> = vec![
+        Span::from(&commit.hash[..8]).blue(),
+        Span::from(" "),
+        Span::from(&commit.time).yellow(),
+        Span::from(" "),
+        Span::from(&commit.author),
+        Span::from(" "),
+        Span::from(&commit.message),
+    ];
+    vec
 }
 
 #[cfg(test)]

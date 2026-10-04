@@ -4,7 +4,7 @@ use color_eyre::eyre::Error;
 use crossterm::event::{Event, KeyEvent};
 
 use crate::{
-    git::model::{CommitDetail, DiffFile, RepositoryState},
+    git::model::{Commit, CommitDetail, DiffFile, RepositoryState},
     ui::model::Screen,
 };
 
@@ -50,8 +50,8 @@ pub enum Message {
     CommitSelected,
     /// コミットの詳細取得の完了通知
     CommitDetailFetched(CommitDetail),
-    /// コミット詳細ペインを閉じる
-    CommitDetailClosed,
+    /// 詳細ペインを閉じる
+    DetailClosed,
     /// ファイルの選択
     FileSelected,
     /// ファイル選択の解除
@@ -60,6 +60,10 @@ pub enum Message {
     FileDiffFetched(Vec<DiffFile>),
     /// indexのファイルのDiffを取得した
     StagedFileDiffFetched(Vec<DiffFile>),
+    /// コミットログを取得した
+    CommitLogFetched(Vec<Commit>),
+    /// ブランチの選択
+    BranchSelected,
 
     // ──────────────────────────────
     // ダイアログ

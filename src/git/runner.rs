@@ -92,3 +92,15 @@ pub fn exec_commit(git: GitService, sender: Sender<Message>, message: impl Into<
         Err(e) => sender.send(Message::GitFailed(e)),
     });
 }
+
+pub fn exec_load_log_by_branch(
+    git: GitService,
+    sender: Sender<Message>,
+    branch: impl Into<String>,
+) {
+    let branch = branch.into();
+    thread::spawn(move || match git.load_log_by_branch(&branch) {
+        Ok(commits) => sender.send(Message::CommitLogFetched(commits)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}

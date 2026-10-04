@@ -5,7 +5,7 @@ use color_eyre::eyre::Result;
 
 use crate::git::{
     command,
-    model::{CommitDetail, DiffFile, RepositoryState},
+    model::{Commit, CommitDetail, DiffFile, RepositoryState},
     parser::{parse_branch, parse_diff, parse_file, parse_log, parse_patch, parse_stash},
 };
 
@@ -26,7 +26,7 @@ impl GitService {
         Ok(RepositoryState {
             root_path: self.root_path.clone(),
             branches: parse_branch(command::branch(&self.root_path)?),
-            commits: parse_log(command::log(&self.root_path)?),
+            commits: parse_log(command::log(&self.root_path, None)?),
             files: parse_file(command::status(&self.root_path)?),
             head: command::get_head(&self.root_path)?,
             stashes: parse_stash(command::stash_list(&self.root_path)?),
@@ -99,6 +99,10 @@ impl GitService {
     pub fn commit(&self, message: &str) -> Result<RepositoryState> {
         command::commit(&self.root_path, message)?;
         self.load_repository_state()
+    }
+
+    pub fn load_log_by_branch(&self, branch: &str) -> Result<Vec<Commit>> {
+        Ok(parse_log(command::log(&self.root_path, Some(branch))?))
     }
 }
 

@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use ratatui_textarea::TextArea;
 
-use crate::git::model::{CommitDetail, DiffFile, GitFile};
+use crate::git::model::{Commit, CommitDetail, DiffFile, GitFile};
 
 // UIの状態を保持する構造体
 #[derive(Debug, Default)]
@@ -171,8 +171,10 @@ impl HunkMeta {
 #[derive(Debug, Default)]
 pub struct BranchScreenState {
     pub selection: ListSelection,
-    pub focus: Focus,
-    pub detail_scroll: usize,
+    pub mode: Mode,
+    pub detail_selection: ListSelection,
+    pub detail_len: usize,
+    pub commits: Option<Vec<Commit>>,
 }
 
 #[derive(Debug, Default)]

@@ -59,8 +59,16 @@ pub fn status(path: &PathBuf) -> Result<String> {
 }
 
 /// Log取得
-pub fn log(path: &PathBuf) -> Result<String> {
-    git_string(path, &["log", "--pretty=format:%H|%P|%an|%as|%s"])
+///
+/// ## args:
+/// 特定のブランチについてLogを取得したい場合: Some(branch)
+/// 現在のブランチについてLogを取得したい場合: None
+pub fn log(path: &PathBuf, branch: Option<&str>) -> Result<String> {
+    let args = match branch {
+        Some(branch) => vec!["log", "--pretty=format:%H|%P|%an|%as|%s", branch],
+        None => vec!["log", "--pretty=format:%H|%P|%an|%as|%s"],
+    };
+    git_string(path, &args)
 }
 
 /// Branch取得
@@ -162,14 +170,22 @@ pub fn apply_cached_patch(path: &Path, patch: &str, reverse: bool) -> Result<()>
     Ok(())
 }
 
+/// ファイルのindexへのadd
 pub fn add_file(path: &Path, file: &str) -> Result<Output> {
     git_output(path, &["add", file])
 }
 
+/// ファイルのリストア
 pub fn restore_stage(path: &Path, file: &str) -> Result<Output> {
     git_output(path, &["restore", "--staged", file])
 }
 
+/// コミットを実行
 pub fn commit(path: &Path, message: &str) -> Result<Output> {
     git_output(path, &["commit", "-m", message])
+}
+
+/// ブランチ名を指定してコミットログを取得する
+pub fn log_by_branch(path: &Path, branch: &str) -> Result<Output> {
+    git_output(path, &["log", branch, "--pretty=format:%H|%P|%an|%as|%s"])
 }

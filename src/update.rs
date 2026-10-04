@@ -17,7 +17,7 @@ use ratatui_textarea::TextArea;
 use crate::{
     app::Application,
     git::{
-        model::{CommitDetail, DiffFile, FileStatus, RepositoryState},
+        model::{Commit, CommitDetail, DiffFile, FileStatus, RepositoryState},
         patch::create_hunk_patch,
         runner,
     },
@@ -49,7 +49,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::SelectPrev => select_prev(app),
         Message::CommitSelected => select_commit(app),
         Message::CommitDetailFetched(cd) => set_commit_detail(app, cd),
-        Message::CommitDetailClosed => close_commit_detail(app),
+        Message::DetailClosed => close_detail(app),
         Message::FileDiffFetched(files) => set_file_diff(app, files),
         Message::StagedFileDiffFetched(files) => set_staged_file_diff(app, files),
         Message::FileSelected => select_file(app),
@@ -59,6 +59,8 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::FocusRight => focus_right(app),
         Message::UpdateTextArea(key) => update_textarea(app, key),
         Message::Commit(message) => commit(app, &message),
+        Message::CommitLogFetched(commits) => set_commits(app, commits),
+        Message::BranchSelected => select_branch(app),
         _ => Ok(()),
     }
 }
@@ -423,7 +425,19 @@ fn select_next(app: &mut Application) -> Result<()> {
                     .select_next(cnt);
             }
         },
-        Screen::Branch => {}
+        Screen::Branch => {
+            let state = &mut app.app_state.ui_state.branch_screen_state;
+            match state.mode {
+                Mode::List => {
+                    let count = app.app_state.repo_state.branches.len();
+                    state.selection.select_next(count);
+                }
+                Mode::Detail => {
+                    let count = state.commits.as_deref().unwrap_or_default().len();
+                    state.detail_selection.select_next(count);
+                }
+            };
+        }
         Screen::Stash => {}
     };
     Ok(())
@@ -471,7 +485,17 @@ fn select_prev(app: &mut Application) -> Result<()> {
                     .select_prev();
             }
         },
-        Screen::Branch => {}
+        Screen::Branch => {
+            let state = &mut app.app_state.ui_state.branch_screen_state;
+            match state.mode {
+                Mode::List => {
+                    state.selection.select_prev();
+                }
+                Mode::Detail => {
+                    state.detail_selection.select_prev();
+                }
+            };
+        }
         Screen::Stash => {}
     };
     Ok(())
@@ -522,8 +546,18 @@ fn set_commit_detail(app: &mut Application, commit_detail: CommitDetail) -> Resu
     Ok(())
 }
 
-fn close_commit_detail(app: &mut Application) -> Result<()> {
-    app.app_state.ui_state.log_screen_state.mode = Mode::List;
+fn close_detail(app: &mut Application) -> Result<()> {
+    let screen = app.app_state.ui_state.current_screen;
+    let state = &mut app.app_state.ui_state;
+    match screen {
+        Screen::Log => {
+            state.log_screen_state.mode = Mode::List;
+        }
+        Screen::Branch => {
+            state.branch_screen_state.mode = Mode::List;
+        }
+        _ => {}
+    };
     Ok(())
 }
 
@@ -761,6 +795,26 @@ fn commit(app: &Application, message: &str) -> Result<()> {
     Ok(())
 }
 
+fn set_commits(app: &mut Application, commits: Vec<Commit>) -> Result<()> {
+    let state = &mut app.app_state.ui_state.branch_screen_state;
+    state.mode = Mode::Detail;
+    state.commits = Some(commits);
+    Ok(())
+}
+
+fn select_branch(app: &mut Application) -> Result<()> {
+    let branches = &app.app_state.repo_state.branches;
+    let state = &mut app.app_state.ui_state.branch_screen_state;
+    let index = state.selection.selected_index;
+    let branch_name = &branches
+        .get(index)
+        .ok_or_eyre("failed get branch name")?
+        .name;
+    state.detail_selection.selected_index = 0;
+    runner::exec_load_log_by_branch(app.git_service.clone(), app.sender.clone(), branch_name);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -809,7 +863,6 @@ mod tests {
 
         let _ = update(Message::NavigateTo(Screen::Branch), &mut app);
         assert_eq!(app.app_state.ui_state.current_screen, Screen::Branch);
-
 
         let _ = update(Message::NavigateTo(Screen::File), &mut app);
         assert_eq!(app.app_state.ui_state.current_screen, Screen::File);

@@ -3,18 +3,81 @@
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    widgets::{Block, BorderType},
+    style::{Style, Stylize},
+    text::{Line, Span},
+    widgets::{Block, BorderType, List, ListItem, ListState},
 };
 
-use crate::app::Application;
+use crate::{
+    app::Application,
+    git::model::Branch,
+    ui::{common, model::Mode},
+};
 
-pub fn render(frame: &mut Frame, _app: &Application, area: Rect) {
+pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
+    let state = &app.app_state.ui_state.branch_screen_state;
+    // レイアウト設定
     let [left, right] =
-        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(area);
-    let block_left = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .title(" Branch ");
-    let block_right = Block::bordered().border_type(BorderType::Rounded);
-    frame.render_widget(block_left, left);
-    frame.render_widget(block_right, right);
+        Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(area);
+
+    let branch_list = List::new(create_branch_list(&app.app_state.repo_state.branches))
+        .block(Block::bordered().border_type(BorderType::Rounded).style(
+            if state.mode == Mode::List {
+                Style::new().green()
+            } else {
+                Style::new().white()
+            },
+        ))
+        .highlight_style(if state.mode == Mode::List {
+            Style::new().on_green().black()
+        } else {
+            Style::new().on_gray().black()
+        });
+
+    // リストステート
+    let mut list_state = ListState::default();
+    list_state.select(Some(state.selection.selected_index));
+
+    match state.mode {
+        Mode::List => {
+            frame.render_stateful_widget(branch_list, area, &mut list_state);
+        }
+        Mode::Detail => {
+            let commits = common::create_commit_list(state.commits.as_deref().unwrap_or_default());
+            let commit_list = List::new(commits)
+                .block(
+                    Block::bordered()
+                        .title(" Log ")
+                        .border_type(BorderType::Rounded)
+                        .green(),
+                )
+                .white()
+                .highlight_style(Style::new().on_green().black());
+
+            // コミットリストステート
+            let mut commit_list_state = ListState::default();
+            commit_list_state.select(Some(state.detail_selection.selected_index));
+
+            // 描画
+            frame.render_stateful_widget(commit_list, right, &mut commit_list_state);
+            frame.render_stateful_widget(branch_list, left, &mut list_state);
+        }
+    }
+}
+
+fn create_branch_list<'a>(branches: &'a [Branch]) -> Vec<ListItem<'a>> {
+    branches
+        .iter()
+        .map(|branch| {
+            let mark = if branch.is_head { "* " } else { "  " };
+            ListItem::new(Line::from(vec![
+                Span::from(mark).green(),
+                Span::from(&branch.name).style(if branch.is_head {
+                    Style::new().blue()
+                } else {
+                    Style::new().white()
+                }),
+            ]))
+        })
+        .collect()
 }

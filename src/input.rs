@@ -110,7 +110,7 @@ fn handle_commit_dialog_event(
 }
 
 /// Branch Create Dialogのキーバインドを定義
-fn handle_branch_create_dialog_event(_event: &KeyEvent, _dialog: &BranchDialogState) -> Message {
+fn handle_branch_create_dialog_event(_event: &KeyEvent, _state: &BranchDialogState) -> Message {
     Message::None
 }
 
@@ -126,7 +126,7 @@ fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreen
             _ => Message::None,
         },
         Mode::Detail => match event.code {
-            KeyCode::Esc => Message::CommitDetailClosed,
+            KeyCode::Esc => Message::DetailClosed,
             KeyCode::Down => Message::SelectNext,
             KeyCode::Char('j') => Message::SelectNext,
             KeyCode::Up => Message::SelectPrev,
@@ -138,10 +138,27 @@ fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreen
 
 /// ブランチスクリーンの操作
 fn handle_branch_screen_event(
-    _event: &KeyEvent,
-    _state: &crate::ui::model::BranchScreenState,
+    key: &KeyEvent,
+    state: &crate::ui::model::BranchScreenState,
 ) -> Message {
-    Message::None
+    match state.mode {
+        Mode::List => match key.code {
+            KeyCode::Down => Message::SelectNext,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Up => Message::SelectPrev,
+            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Enter => Message::BranchSelected,
+            _ => Message::None,
+        },
+        Mode::Detail => match key.code {
+            KeyCode::Down => Message::SelectNext,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Up => Message::SelectPrev,
+            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Esc => Message::DetailClosed,
+            _ => Message::None,
+        },
+    }
 }
 
 /// スタッシュスクリーンの操作
