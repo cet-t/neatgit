@@ -4,7 +4,10 @@ use color_eyre::eyre::Error;
 use crossterm::event::{Event, KeyEvent};
 
 use crate::{
-    git::model::{CommitDetail, DiffFile, RepositoryState},
+    git::{
+        model::{Commit, CommitDetail, DiffFile, RepositoryState},
+        service::ServiceResult,
+    },
     ui::model::Screen,
 };
 
@@ -50,8 +53,8 @@ pub enum Message {
     CommitSelected,
     /// コミットの詳細取得の完了通知
     CommitDetailFetched(CommitDetail),
-    /// コミット詳細ペインを閉じる
-    CommitDetailClosed,
+    /// 詳細ペインを閉じる
+    DetailClosed,
     /// ファイルの選択
     FileSelected,
     /// ファイル選択の解除
@@ -60,6 +63,10 @@ pub enum Message {
     FileDiffFetched(Vec<DiffFile>),
     /// indexのファイルのDiffを取得した
     StagedFileDiffFetched(Vec<DiffFile>),
+    /// コミットログを取得した
+    CommitLogFetched(Vec<Commit>),
+    /// ブランチの選択
+    BranchSelected,
 
     // ──────────────────────────────
     // ダイアログ
@@ -70,6 +77,12 @@ pub enum Message {
     OpenCommitDialog,
     /// ブランチ作成ダイアログを開く
     OpenBranchCreateDialog,
+    /// ブランチ削除ダイアログを開く
+    OpenBranchDeleteDialog,
+    /// ブランチ削除オプションを切り替える
+    ToggleBranchDeleteOption,
+    /// ブランチ削除を実行（確定）する
+    ConfirmDeleteBranch,
     /// 現在のダイアログを閉じる
     CloseDialog,
     /// コマンド入力を受けつける
@@ -115,13 +128,15 @@ pub enum Message {
     /// 選択中のスタッシュを削除する（`git stash drop`）
     StashDrop,
     /// 選択中のブランチをチェックアウトする
-    Checkout,
+    Switch,
     /// 選択中のブランチを削除する
     DeleteBranch,
     /// リポジトリの状態を再読み込みする
     Reload,
+    /// リポジトリ読み込み完了
+    RepositoryFetched(RepositoryState),
     /// Git処理の終了通知
-    GitFinished(RepositoryState),
+    GitFinished(ServiceResult, String),
     /// Git処理の失敗
     GitFailed(Error),
 }

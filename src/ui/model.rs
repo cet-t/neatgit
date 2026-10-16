@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use ratatui_textarea::TextArea;
 
-use crate::git::model::{CommitDetail, DiffFile, GitFile};
+use crate::git::model::{Commit, CommitDetail, DiffFile, GitFile};
 
 // UIの状態を保持する構造体
 #[derive(Debug, Default)]
@@ -171,8 +171,10 @@ impl HunkMeta {
 #[derive(Debug, Default)]
 pub struct BranchScreenState {
     pub selection: ListSelection,
-    pub focus: Focus,
-    pub detail_scroll: usize,
+    pub mode: Mode,
+    pub detail_selection: ListSelection,
+    pub detail_len: usize,
+    pub commits: Option<Vec<Commit>>,
 }
 
 #[derive(Debug, Default)]
@@ -192,6 +194,37 @@ pub struct BranchDialogState {}
 #[derive(Debug, Default)]
 pub struct ProgressDialogState {
     pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BranchDeleteOption {
+    #[default]
+    Normal,
+    Force,
+}
+
+impl BranchDeleteOption {
+    pub fn toggle(&self) -> Self {
+        match self {
+            Self::Normal => Self::Force,
+            Self::Force => Self::Normal,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchDeleteDialogState {
+    pub branch_name: String,
+    pub selected_option: BranchDeleteOption,
+}
+
+impl BranchDeleteDialogState {
+    pub fn new(branch_name: impl Into<String>) -> Self {
+        Self {
+            branch_name: branch_name.into(),
+            selected_option: BranchDeleteOption::Normal,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,6 +268,7 @@ pub enum Dialog {
     },
     BranchCreate(BranchDialogState),
     Progress(ProgressDialogState),
+    BranchDelete(BranchDeleteDialogState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

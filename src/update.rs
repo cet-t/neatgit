@@ -17,17 +17,18 @@ use ratatui_textarea::TextArea;
 use crate::{
     app::Application,
     git::{
-        model::{CommitDetail, DiffFile, FileStatus, RepositoryState},
+        model::{Commit, CommitDetail, DiffFile, FileStatus, RepositoryState},
         patch::create_hunk_patch,
         runner,
+        service::ServiceResult,
     },
     message::Message,
     ui::{
         common::calc_commit_detail_row,
         model::{
-            BranchDialogState, CommandDialogState, CommitDialogState, Dialog, DiffFileView,
-            FileScreenFocus, HunkMeta, Mode, OperationLogKind, PendingHunkFocus,
-            ProgressDialogState, Screen,
+            BranchDeleteDialogState, BranchDeleteOption, BranchDialogState, CommandDialogState,
+            CommitDialogState, Dialog, DiffFileView, FileScreenFocus, HunkMeta, Mode,
+            OperationLogKind, PendingHunkFocus, ProgressDialogState, Screen,
         },
     },
 };
@@ -38,18 +39,21 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::Quit => quit(app),
         Message::Reload => reload(app),
         Message::Fetch => fetch(app),
-        Message::GitFinished(state) => finish_git(state, app),
+        Message::GitFinished(state, log_msg) => finish_git(state, &log_msg, app),
         Message::GitFailed(err) => fail_git(err, app),
         Message::CloseDialog => close_dialog(app),
         Message::NavigateTo(screen) => navigate_to(screen, app),
         Message::OpenCommandPalette => open_command_palette(app),
         Message::OpenBranchCreateDialog => open_branch_create_dialog(app),
+        Message::OpenBranchDeleteDialog => open_branch_delete_dialog(app),
+        Message::ToggleBranchDeleteOption => toggle_branch_delete_option(app),
+        Message::ConfirmDeleteBranch => confirm_delete_branch(app),
         Message::OpenCommitDialog => open_commit_dialog(app),
         Message::SelectNext => select_next(app),
         Message::SelectPrev => select_prev(app),
         Message::CommitSelected => select_commit(app),
         Message::CommitDetailFetched(cd) => set_commit_detail(app, cd),
-        Message::CommitDetailClosed => close_commit_detail(app),
+        Message::DetailClosed => close_detail(app),
         Message::FileDiffFetched(files) => set_file_diff(app, files),
         Message::StagedFileDiffFetched(files) => set_staged_file_diff(app, files),
         Message::FileSelected => select_file(app),
@@ -59,6 +63,10 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::FocusRight => focus_right(app),
         Message::UpdateTextArea(key) => update_textarea(app, key),
         Message::Commit(message) => commit(app, &message),
+        Message::CommitLogFetched(commits) => set_commits(app, commits),
+        Message::BranchSelected => select_branch(app),
+        Message::Switch => switch_branch(app),
+        Message::RepositoryFetched(state) => fetch_repository_state(state, app),
         _ => Ok(()),
     }
 }
@@ -69,8 +77,15 @@ fn quit(app: &mut Application) -> Result<()> {
     Ok(())
 }
 
+/// リポジトリの更新処理
+fn fetch_repository_state(state: RepositoryState, app: &mut Application) -> Result<()> {
+    app.app_state.repo_state = state;
+    app.app_state.ui_state.dialog = None;
+    Ok(())
+}
+
 /// Git処理の正常完了
-fn finish_git(state: RepositoryState, app: &mut Application) -> Result<()> {
+fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Result<()> {
     let selected_path = app
         .app_state
         .repo_state
@@ -90,12 +105,12 @@ fn finish_git(state: RepositoryState, app: &mut Application) -> Result<()> {
         .pending_hunk_focus
         .take();
 
-    app.app_state.repo_state = state;
+    app.app_state.repo_state = result.repo_state;
     app.app_state.ui_state.dialog = None;
-    app.app_state.ui_state.add_log(
-        "Git command executed successfully",
-        OperationLogKind::Normal,
-    );
+    app.app_state
+        .ui_state
+        .add_log(log_msg, OperationLogKind::Normal);
+
     if app.app_state.ui_state.current_screen == Screen::File {
         let target_path = pending_hunk_focus
             .as_ref()
@@ -423,7 +438,19 @@ fn select_next(app: &mut Application) -> Result<()> {
                     .select_next(cnt);
             }
         },
-        Screen::Branch => {}
+        Screen::Branch => {
+            let state = &mut app.app_state.ui_state.branch_screen_state;
+            match state.mode {
+                Mode::List => {
+                    let count = app.app_state.repo_state.branches.len();
+                    state.selection.select_next(count);
+                }
+                Mode::Detail => {
+                    let count = state.commits.as_deref().unwrap_or_default().len();
+                    state.detail_selection.select_next(count);
+                }
+            };
+        }
         Screen::Stash => {}
     };
     Ok(())
@@ -471,7 +498,17 @@ fn select_prev(app: &mut Application) -> Result<()> {
                     .select_prev();
             }
         },
-        Screen::Branch => {}
+        Screen::Branch => {
+            let state = &mut app.app_state.ui_state.branch_screen_state;
+            match state.mode {
+                Mode::List => {
+                    state.selection.select_prev();
+                }
+                Mode::Detail => {
+                    state.detail_selection.select_prev();
+                }
+            };
+        }
         Screen::Stash => {}
     };
     Ok(())
@@ -522,8 +559,18 @@ fn set_commit_detail(app: &mut Application, commit_detail: CommitDetail) -> Resu
     Ok(())
 }
 
-fn close_commit_detail(app: &mut Application) -> Result<()> {
-    app.app_state.ui_state.log_screen_state.mode = Mode::List;
+fn close_detail(app: &mut Application) -> Result<()> {
+    let screen = app.app_state.ui_state.current_screen;
+    let state = &mut app.app_state.ui_state;
+    match screen {
+        Screen::Log => {
+            state.log_screen_state.mode = Mode::List;
+        }
+        Screen::Branch => {
+            state.branch_screen_state.mode = Mode::List;
+        }
+        _ => {}
+    };
     Ok(())
 }
 
@@ -675,27 +722,26 @@ fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
         .file_screen_state
         .file_select
         .selected_index;
-    let file_path = app
+    let file_path = &app
         .app_state
         .repo_state
         .files
         .get(file_index)
         .ok_or_eyre("failed get selected file")?
-        .path
-        .clone();
+        .path;
     let select_view = {
         let state = &app.app_state.ui_state.file_screen_state;
         if reverse {
             state
                 .staged_view
                 .iter()
-                .find(|f| f.matches_path(&file_path))
+                .find(|f| f.matches_path(file_path))
                 .ok_or_eyre("faild search unstaged file by file path")?
         } else {
             state
                 .unstaged_view
                 .iter()
-                .find(|f| f.matches_path(&file_path))
+                .find(|f| f.matches_path(file_path))
                 .ok_or_eyre("faild search unstaged file by file path")?
         }
     };
@@ -730,12 +776,18 @@ fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
         FileScreenFocus::StagedHunks
     };
     app.app_state.ui_state.file_screen_state.pending_hunk_focus = Some(PendingHunkFocus {
-        path: file_path,
+        path: file_path.clone(),
         source_focus,
         target_focus,
         is_new_file,
     });
-    runner::exec_toggle_hunk_stage(app.git_service.clone(), app.sender.clone(), patch, reverse);
+    runner::exec_toggle_hunk_stage(
+        app.git_service.clone(),
+        app.sender.clone(),
+        file_path.to_str().unwrap_or(""),
+        patch,
+        reverse,
+    );
     app.app_state
         .ui_state
         .file_screen_state
@@ -758,6 +810,94 @@ fn update_textarea(app: &mut Application, key: KeyEvent) -> Result<()> {
 
 fn commit(app: &Application, message: &str) -> Result<()> {
     runner::exec_commit(app.git_service.clone(), app.sender.clone(), message);
+    Ok(())
+}
+
+fn set_commits(app: &mut Application, commits: Vec<Commit>) -> Result<()> {
+    let state = &mut app.app_state.ui_state.branch_screen_state;
+    state.mode = Mode::Detail;
+    state.commits = Some(commits);
+    Ok(())
+}
+
+/// ブランチの選択
+fn select_branch(app: &mut Application) -> Result<()> {
+    let branches = &app.app_state.repo_state.branches;
+    let state = &mut app.app_state.ui_state.branch_screen_state;
+    let index = state.selection.selected_index;
+    let branch_name = &branches
+        .get(index)
+        .ok_or_eyre("failed get branch name")?
+        .name;
+    state.detail_selection.selected_index = 0;
+    runner::exec_load_log_by_branch(app.git_service.clone(), app.sender.clone(), branch_name);
+    Ok(())
+}
+
+/// ブランチの切り替え
+fn switch_branch(app: &Application) -> Result<()> {
+    let branches = &app.app_state.repo_state.branches;
+    let index = app
+        .app_state
+        .ui_state
+        .branch_screen_state
+        .selection
+        .selected_index;
+    let branch_name = &branches
+        .get(index)
+        .ok_or_eyre("failed get branch name")?
+        .name;
+    runner::exec_switch_branch(app.git_service.clone(), app.sender.clone(), branch_name);
+    Ok(())
+}
+
+/// ブランチ削除ダイアログを開く
+fn open_branch_delete_dialog(app: &mut Application) -> Result<()> {
+    let branches = &app.app_state.repo_state.branches;
+    let index = app
+        .app_state
+        .ui_state
+        .branch_screen_state
+        .selection
+        .selected_index;
+    if let Some(branch) = branches.get(index) {
+        if branch.is_head {
+            app.app_state.ui_state.add_log(
+                format!("Cannot delete the current branch '{}'", branch.name),
+                OperationLogKind::Alert,
+            );
+            return Ok(());
+        }
+        let state = BranchDeleteDialogState::new(&branch.name);
+        app.app_state.ui_state.dialog = Some(Dialog::BranchDelete(state));
+    }
+    Ok(())
+}
+
+/// ブランチ削除オプションを切り替える
+fn toggle_branch_delete_option(app: &mut Application) -> Result<()> {
+    if let Some(Dialog::BranchDelete(state)) = &mut app.app_state.ui_state.dialog {
+        state.selected_option = state.selected_option.toggle();
+    }
+    Ok(())
+}
+
+/// ブランチ削除を実行する
+fn confirm_delete_branch(app: &mut Application) -> Result<()> {
+    if let Some(Dialog::BranchDelete(state)) = &app.app_state.ui_state.dialog {
+        let branch_name = state.branch_name.clone();
+        let force = state.selected_option == BranchDeleteOption::Force;
+        let progress_state = ProgressDialogState {
+            text: format!("Deleting branch '{}'...", branch_name),
+        };
+        app.app_state.ui_state.dialog = Some(Dialog::Progress(progress_state));
+        runner::exec_delete_branch(
+            app.git_service.clone(),
+            app.sender.clone(),
+            branch_name,
+            force,
+        );
+    }
     Ok(())
 }
 
@@ -802,6 +942,25 @@ mod tests {
         }
     }
 
+    fn service_result(repo_state: RepositoryState) -> ServiceResult {
+        #[cfg(unix)]
+        use std::os::unix::process::ExitStatusExt;
+        #[cfg(windows)]
+        use std::os::windows::process::ExitStatusExt;
+
+        ServiceResult {
+            repo_state,
+            output: std::process::Output {
+                #[cfg(any(unix, windows))]
+                status: ExitStatusExt::from_raw(0),
+                #[cfg(not(any(unix, windows)))]
+                status: todo!(),
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+            },
+        }
+    }
+
     #[test]
     fn test_update_navigate_to() {
         let mut app = create_test_app();
@@ -809,7 +968,6 @@ mod tests {
 
         let _ = update(Message::NavigateTo(Screen::Branch), &mut app);
         assert_eq!(app.app_state.ui_state.current_screen, Screen::Branch);
-
 
         let _ = update(Message::NavigateTo(Screen::File), &mut app);
         assert_eq!(app.app_state.ui_state.current_screen, Screen::File);
@@ -856,7 +1014,13 @@ mod tests {
         }));
 
         let new_repo_state = RepositoryState::default();
-        let _ = update(Message::GitFinished(new_repo_state), &mut app);
+        let _ = update(
+            Message::GitFinished(
+                service_result(new_repo_state),
+                "Git command executed successfully".to_string(),
+            ),
+            &mut app,
+        );
         assert!(app.app_state.ui_state.dialog.is_none());
         assert_eq!(app.app_state.ui_state.operation_log.len(), 1);
         assert_eq!(
@@ -920,7 +1084,12 @@ mod tests {
             ],
             ..Default::default()
         };
-        finish_git(new_repo_state, &mut app).expect("finish staged hunk operation");
+        finish_git(
+            service_result(new_repo_state),
+            "finish staged hunk operation",
+            &mut app,
+        )
+        .expect("finish staged hunk operation");
 
         assert_eq!(
             app.app_state
@@ -964,7 +1133,12 @@ mod tests {
             ],
             ..Default::default()
         };
-        finish_git(new_repo_state, &mut app).expect("finish unstaged hunk operation");
+        finish_git(
+            service_result(new_repo_state),
+            "finish unstaged hunk operation",
+            &mut app,
+        )
+        .expect("finish unstaged hunk operation");
 
         assert_eq!(
             app.app_state
@@ -1011,13 +1185,14 @@ mod tests {
         ));
 
         finish_git(
-            RepositoryState {
+            service_result(RepositoryState {
                 files: vec![
                     git_file("modified.txt", FileStatus::Modified, FileStatus::Modified),
                     git_file("other.txt", FileStatus::Modified, FileStatus::Modified),
                 ],
                 ..Default::default()
-            },
+            }),
+            "finish partial stage",
             &mut app,
         )
         .expect("finish partial stage");
@@ -1061,14 +1236,15 @@ mod tests {
         ));
 
         finish_git(
-            RepositoryState {
+            service_result(RepositoryState {
                 files: vec![git_file(
                     "modified.txt",
                     FileStatus::Modified,
                     FileStatus::Unmodified,
                 )],
                 ..Default::default()
-            },
+            }),
+            "finish final stage",
             &mut app,
         )
         .expect("finish final stage");
@@ -1106,14 +1282,15 @@ mod tests {
         ));
 
         finish_git(
-            RepositoryState {
+            service_result(RepositoryState {
                 files: vec![git_file(
                     "modified.txt",
                     FileStatus::Modified,
                     FileStatus::Modified,
                 )],
                 ..Default::default()
-            },
+            }),
+            "finish partial unstage",
             &mut app,
         )
         .expect("finish partial unstage");
@@ -1157,14 +1334,15 @@ mod tests {
         ));
 
         finish_git(
-            RepositoryState {
+            service_result(RepositoryState {
                 files: vec![git_file(
                     "modified.txt",
                     FileStatus::Unmodified,
                     FileStatus::Modified,
                 )],
                 ..Default::default()
-            },
+            }),
+            "finish final unstage",
             &mut app,
         )
         .expect("finish final unstage");
@@ -1173,5 +1351,77 @@ mod tests {
             app.app_state.ui_state.file_screen_state.focus,
             FileScreenFocus::UnstagedHunks
         );
+    }
+
+    #[test]
+    fn test_branch_delete_dialog_open_and_toggle() {
+        let mut app = create_test_app();
+        app.app_state.ui_state.current_screen = Screen::Branch;
+        app.app_state.repo_state.branches = vec![
+            crate::git::model::Branch {
+                name: "main".to_string(),
+                is_head: true,
+            },
+            crate::git::model::Branch {
+                name: "feature/test".to_string(),
+                is_head: false,
+            },
+        ];
+
+        // 1. HEADブランチを選択してOpenBranchDeleteDialog -> 開かずログが出る
+        app.app_state
+            .ui_state
+            .branch_screen_state
+            .selection
+            .selected_index = 0;
+        let _ = update(Message::OpenBranchDeleteDialog, &mut app);
+        assert!(app.app_state.ui_state.dialog.is_none());
+        assert_eq!(app.app_state.ui_state.operation_log.len(), 1);
+        assert_eq!(
+            app.app_state.ui_state.operation_log[0].kind(),
+            OperationLogKind::Alert
+        );
+
+        // 2. 非HEADブランチを選択してOpenBranchDeleteDialog -> Dialog::BranchDelete が開く
+        app.app_state
+            .ui_state
+            .branch_screen_state
+            .selection
+            .selected_index = 1;
+        let _ = update(Message::OpenBranchDeleteDialog, &mut app);
+        assert!(matches!(
+            app.app_state.ui_state.dialog,
+            Some(Dialog::BranchDelete(BranchDeleteDialogState {
+                ref branch_name,
+                selected_option: BranchDeleteOption::Normal,
+            })) if branch_name == "feature/test"
+        ));
+
+        // 3. ToggleBranchDeleteOption -> Force に切り替わる
+        let _ = update(Message::ToggleBranchDeleteOption, &mut app);
+        assert!(matches!(
+            app.app_state.ui_state.dialog,
+            Some(Dialog::BranchDelete(BranchDeleteDialogState {
+                selected_option: BranchDeleteOption::Force,
+                ..
+            }))
+        ));
+
+        // 4. もう一度トグル -> Normal に戻る
+        let _ = update(Message::ToggleBranchDeleteOption, &mut app);
+        assert!(matches!(
+            app.app_state.ui_state.dialog,
+            Some(Dialog::BranchDelete(BranchDeleteDialogState {
+                selected_option: BranchDeleteOption::Normal,
+                ..
+            }))
+        ));
+
+        // 5. ConfirmDeleteBranch -> Progress に移行
+        let _ = update(Message::ConfirmDeleteBranch, &mut app);
+        assert!(matches!(
+            app.app_state.ui_state.dialog,
+            Some(Dialog::Progress(_))
+        ));
     }
 }

@@ -8,6 +8,8 @@ use std::{
 
 use color_eyre::eyre::{Ok, OptionExt, Result, bail};
 
+use crate::git::model::MergeOption;
+
 // NOTE
 // このコマンドはgitコマンドしか使わないのでgit用に抽象化を検討する
 
@@ -59,8 +61,16 @@ pub fn status(path: &PathBuf) -> Result<String> {
 }
 
 /// Log取得
-pub fn log(path: &PathBuf) -> Result<String> {
-    git_string(path, &["log", "--pretty=format:%H|%P|%an|%as|%s"])
+///
+/// ## args:
+/// 特定のブランチについてLogを取得したい場合: Some(branch)
+/// 現在のブランチについてLogを取得したい場合: None
+pub fn log(path: &PathBuf, branch: Option<&str>) -> Result<String> {
+    let args = match branch {
+        Some(branch) => vec!["log", "--pretty=format:%H|%P|%an|%as|%s", branch],
+        None => vec!["log", "--pretty=format:%H|%P|%an|%as|%s"],
+    };
+    git_string(path, &args)
 }
 
 /// Branch取得
@@ -69,9 +79,8 @@ pub fn branch(path: &PathBuf) -> Result<String> {
 }
 
 /// fetchの実行
-pub fn fetch(path: &PathBuf) -> Result<()> {
-    git_output(path, &["fetch"])?;
-    Ok(())
+pub fn fetch(path: &PathBuf) -> Result<Output> {
+    git_output(path, &["fetch"])
 }
 
 /// Gitのrootを取得
@@ -138,7 +147,7 @@ pub fn show_untracked_diff(path: &Path, file: &str) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-pub fn apply_cached_patch(path: &Path, patch: &str, reverse: bool) -> Result<()> {
+pub fn apply_cached_patch(path: &Path, patch: &str, reverse: bool) -> Result<Output> {
     let args = if reverse {
         vec!["apply", "--cached", "--reverse"]
     } else {
@@ -148,6 +157,8 @@ pub fn apply_cached_patch(path: &Path, patch: &str, reverse: bool) -> Result<()>
         .args(args)
         .current_dir(path)
         .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()?;
     child
         .stdin
@@ -159,17 +170,81 @@ pub fn apply_cached_patch(path: &Path, patch: &str, reverse: bool) -> Result<()>
         let stderr = String::from_utf8_lossy(&output.stderr);
         bail!("{}", stderr.trim());
     }
-    Ok(())
+    Ok(output)
 }
 
+/// ファイルのindexへのadd
 pub fn add_file(path: &Path, file: &str) -> Result<Output> {
     git_output(path, &["add", file])
 }
 
+/// ファイルのリストア
 pub fn restore_stage(path: &Path, file: &str) -> Result<Output> {
     git_output(path, &["restore", "--staged", file])
 }
 
+/// コミットを実行
 pub fn commit(path: &Path, message: &str) -> Result<Output> {
     git_output(path, &["commit", "-m", message])
+}
+
+/// ブランチ名を指定してコミットログを取得する
+pub fn log_by_branch(path: &Path, branch: &str) -> Result<Output> {
+    git_output(path, &["log", branch, "--pretty=format:%H|%P|%an|%as|%s"])
+}
+
+/// ブランチ切り替え
+pub fn switch_branch(path: &Path, branch: &str) -> Result<Output> {
+    git_output(path, &["checkout", branch])
+}
+
+/// リモート取得
+pub fn get_remote(path: &Path) -> Result<String> {
+    git_string(path, &["remote"])
+}
+
+fn delete_branch_args<'a>(branch: &'a str, force: bool) -> [&'a str; 3] {
+    if force {
+        ["branch", "-D", branch]
+    } else {
+        ["branch", "-d", branch]
+    }
+}
+
+/// ブランチ削除
+pub fn delete_branch(path: &Path, branch: &str, force: bool) -> Result<Output> {
+    let args = delete_branch_args(branch, force);
+    git_output(path, &args)
+}
+
+/// ブランチのマージ
+pub fn marge_branch(path: &Path, branch: &str, option: MergeOption) -> Result<Output> {
+    let args = match option {
+        MergeOption::Ff => &["merge", "--ff", branch],
+        MergeOption::Noff => &["merge", "--no-ff", branch],
+        MergeOption::Squash => &["merge", "--squash", branch],
+    };
+    git_output(path, args)
+}
+
+/// Cherry Pick
+pub fn cherry_pick(path: &Path, hash: &str) -> Result<Output> {
+    git_output(path, &["cherry-pick", hash])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_delete_branch_args() {
+        assert_eq!(
+            delete_branch_args("feature/hoge", false),
+            ["branch", "-d", "feature/hoge"]
+        );
+        assert_eq!(
+            delete_branch_args("feature/hoge", true),
+            ["branch", "-D", "feature/hoge"]
+        );
+    }
 }

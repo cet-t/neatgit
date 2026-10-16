@@ -8,7 +8,7 @@ use crate::{git::service::GitService, message::Message};
 pub fn exec_refresh_repository_state(git: GitService, sender: Sender<Message>) {
     thread::spawn(move || {
         let _ = match git.load_repository_state() {
-            Ok(st) => sender.send(Message::GitFinished(st)),
+            Ok(st) => sender.send(Message::RepositoryFetched(st)),
             Err(e) => sender.send(Message::GitFailed(e)),
         };
     });
@@ -17,8 +17,10 @@ pub fn exec_refresh_repository_state(git: GitService, sender: Sender<Message>) {
 /// Git fetchの実行
 pub fn exec_fetch(git: GitService, sender: Sender<Message>) {
     thread::spawn(move || {
+        let log_msg = format!("Fetched update from 'origin'"); // TODO:
+        // remoteを取得しlog_msg荷反映させるように修正
         let _ = match git.fetch() {
-            Ok(st) => sender.send(Message::GitFinished(st)),
+            Ok(st) => sender.send(Message::GitFinished(st, log_msg)),
             Err(e) => sender.send(Message::GitFailed(e)),
         };
     });
@@ -58,37 +60,82 @@ pub fn exec_get_staged_file_diff(git: GitService, sender: Sender<Message>) {
 pub fn exec_toggle_hunk_stage(
     git: GitService,
     sender: Sender<Message>,
+    file_name: &str,
     patch: impl Into<String>,
     reverse: bool,
 ) {
     let patch = patch.into();
+    let log_msg = if reverse {
+        format!("Unstaged hunk in '{}'", file_name)
+    } else {
+        format!("Staged hunk in '{}'", file_name)
+    };
     thread::spawn(move || {
         let _ = match git.toggle_stage_hunk(&patch, reverse) {
-            Ok(st) => sender.send(Message::GitFinished(st)),
+            Ok(st) => sender.send(Message::GitFinished(st, log_msg)),
             Err(e) => sender.send(Message::GitFailed(e)),
         };
     });
 }
 pub fn exec_stage_file(git: GitService, sender: Sender<Message>, file: impl Into<String>) {
     let file = file.into();
+    let log_msg = format!("Staged {}", &file);
     thread::spawn(move || match git.stage_file(&file) {
-        Ok(st) => sender.send(Message::GitFinished(st)),
+        Ok(st) => sender.send(Message::GitFinished(st, log_msg)),
         Err(e) => sender.send(Message::GitFailed(e)),
     });
 }
 
 pub fn exec_unstage_file(git: GitService, sender: Sender<Message>, file: impl Into<String>) {
     let file = file.into();
+    let log_msg = format!("Unstaged {}", &file);
     thread::spawn(move || match git.unstage_file(&file) {
-        Ok(st) => sender.send(Message::GitFinished(st)),
+        Ok(st) => sender.send(Message::GitFinished(st, log_msg)),
         Err(e) => sender.send(Message::GitFailed(e)),
     });
 }
 
 pub fn exec_commit(git: GitService, sender: Sender<Message>, message: impl Into<String>) {
     let message = message.into();
+    let log_msg = "Create commit".to_string();
     thread::spawn(move || match git.commit(&message) {
-        Ok(st) => sender.send(Message::GitFinished(st)),
+        Ok(st) => sender.send(Message::GitFinished(st, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+pub fn exec_load_log_by_branch(
+    git: GitService,
+    sender: Sender<Message>,
+    branch: impl Into<String>,
+) {
+    let branch = branch.into();
+    thread::spawn(move || match git.load_log_by_branch(&branch) {
+        Ok(commits) => sender.send(Message::CommitLogFetched(commits)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+pub fn exec_switch_branch(git: GitService, sender: Sender<Message>, branch: impl Into<String>) {
+    let branch = branch.into();
+    let log_msg = format!("Switched to branch '{}'", &branch);
+    thread::spawn(move || match git.switch_branch(&branch) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+/// ブランチの削除実行
+pub fn exec_delete_branch(
+    git: GitService,
+    sender: Sender<Message>,
+    branch: impl Into<String>,
+    force: bool,
+) {
+    let branch = branch.into();
+    let log_msg = format!("Deleted branch '{}'", &branch);
+    thread::spawn(move || match git.delete_branch(&branch, force) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
         Err(e) => sender.send(Message::GitFailed(e)),
     });
 }
