@@ -4,7 +4,10 @@ use color_eyre::eyre::Error;
 use crossterm::event::{Event, KeyEvent};
 
 use crate::{
-    git::model::{Commit, CommitDetail, DiffFile, RepositoryState},
+    git::{
+        model::{Commit, CommitDetail, DiffFile, RepositoryState},
+        service::ServiceResult,
+    },
     ui::model::Screen,
 };
 
@@ -124,8 +127,10 @@ pub enum Message {
     DeleteBranch,
     /// リポジトリの状態を再読み込みする
     Reload,
+    /// リポジトリ読み込み完了
+    RepositoryFetched(RepositoryState),
     /// Git処理の終了通知
-    GitFinished(RepositoryState),
+    GitFinished(ServiceResult, String),
     /// Git処理の失敗
     GitFailed(Error),
 }

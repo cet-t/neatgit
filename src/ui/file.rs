@@ -233,14 +233,14 @@ mod tests {
             index_status: FileStatus::Added,
             worktree_status: FileStatus::Unmodified,
         };
-        assert_eq!(convert_file_state(&file), "A ");
+        assert_eq!(convert_file_state(&file), "A_");
 
         let file = GitFile {
             path: PathBuf::from("test.txt"),
             index_status: FileStatus::Unmodified,
             worktree_status: FileStatus::Modified,
         };
-        assert_eq!(convert_file_state(&file), " M");
+        assert_eq!(convert_file_state(&file), "_M");
 
         let file = GitFile {
             path: PathBuf::from("test.txt"),

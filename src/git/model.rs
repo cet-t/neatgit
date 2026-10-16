@@ -6,6 +6,7 @@ pub struct RepositoryState {
     pub root_path: std::path::PathBuf,
     pub branches: Vec<Branch>,
     pub commits: Vec<Commit>,
+    pub remotes: Vec<String>,
     pub head: String,
     pub files: Vec<GitFile>,
     pub stashes: Vec<Stash>,

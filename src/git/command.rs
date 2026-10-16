@@ -77,9 +77,8 @@ pub fn branch(path: &PathBuf) -> Result<String> {
 }
 
 /// fetchの実行
-pub fn fetch(path: &PathBuf) -> Result<()> {
-    git_output(path, &["fetch"])?;
-    Ok(())
+pub fn fetch(path: &PathBuf) -> Result<Output> {
+    git_output(path, &["fetch"])
 }
 
 /// Gitのrootを取得
@@ -146,7 +145,7 @@ pub fn show_untracked_diff(path: &Path, file: &str) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-pub fn apply_cached_patch(path: &Path, patch: &str, reverse: bool) -> Result<()> {
+pub fn apply_cached_patch(path: &Path, patch: &str, reverse: bool) -> Result<Output> {
     let args = if reverse {
         vec!["apply", "--cached", "--reverse"]
     } else {
@@ -156,6 +155,8 @@ pub fn apply_cached_patch(path: &Path, patch: &str, reverse: bool) -> Result<()>
         .args(args)
         .current_dir(path)
         .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()?;
     child
         .stdin
@@ -167,7 +168,7 @@ pub fn apply_cached_patch(path: &Path, patch: &str, reverse: bool) -> Result<()>
         let stderr = String::from_utf8_lossy(&output.stderr);
         bail!("{}", stderr.trim());
     }
-    Ok(())
+    Ok(output)
 }
 
 /// ファイルのindexへのadd
@@ -193,4 +194,9 @@ pub fn log_by_branch(path: &Path, branch: &str) -> Result<Output> {
 /// ブランチ切り替え
 pub fn switch_branch(path: &Path, branch: &str) -> Result<Output> {
     git_output(path, &["checkout", branch])
+}
+
+/// リモート取得
+pub fn get_remote(path: &Path) -> Result<String> {
+    git_string(path, &["remote"])
 }

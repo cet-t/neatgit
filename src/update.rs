@@ -20,6 +20,7 @@ use crate::{
         model::{Commit, CommitDetail, DiffFile, FileStatus, RepositoryState},
         patch::create_hunk_patch,
         runner,
+        service::ServiceResult,
     },
     message::Message,
     ui::{
@@ -38,7 +39,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::Quit => quit(app),
         Message::Reload => reload(app),
         Message::Fetch => fetch(app),
-        Message::GitFinished(state) => finish_git(state, app),
+        Message::GitFinished(state, log_msg) => finish_git(state, &log_msg, app),
         Message::GitFailed(err) => fail_git(err, app),
         Message::CloseDialog => close_dialog(app),
         Message::NavigateTo(screen) => navigate_to(screen, app),
@@ -62,6 +63,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::CommitLogFetched(commits) => set_commits(app, commits),
         Message::BranchSelected => select_branch(app),
         Message::Switch => switch_branch(app),
+        Message::RepositoryFetched(state) => fetch_repository_state(state, app),
         _ => Ok(()),
     }
 }
@@ -72,8 +74,15 @@ fn quit(app: &mut Application) -> Result<()> {
     Ok(())
 }
 
+/// リポジトリの更新処理
+fn fetch_repository_state(state: RepositoryState, app: &mut Application) -> Result<()> {
+    app.app_state.repo_state = state;
+    app.app_state.ui_state.dialog = None;
+    Ok(())
+}
+
 /// Git処理の正常完了
-fn finish_git(state: RepositoryState, app: &mut Application) -> Result<()> {
+fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Result<()> {
     let selected_path = app
         .app_state
         .repo_state
@@ -93,12 +102,12 @@ fn finish_git(state: RepositoryState, app: &mut Application) -> Result<()> {
         .pending_hunk_focus
         .take();
 
-    app.app_state.repo_state = state;
+    app.app_state.repo_state = result.repo_state;
     app.app_state.ui_state.dialog = None;
-    app.app_state.ui_state.add_log(
-        "Git command executed successfully",
-        OperationLogKind::Normal,
-    );
+    app.app_state
+        .ui_state
+        .add_log(log_msg, OperationLogKind::Normal);
+
     if app.app_state.ui_state.current_screen == Screen::File {
         let target_path = pending_hunk_focus
             .as_ref()
@@ -710,27 +719,26 @@ fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
         .file_screen_state
         .file_select
         .selected_index;
-    let file_path = app
+    let file_path = &app
         .app_state
         .repo_state
         .files
         .get(file_index)
         .ok_or_eyre("failed get selected file")?
-        .path
-        .clone();
+        .path;
     let select_view = {
         let state = &app.app_state.ui_state.file_screen_state;
         if reverse {
             state
                 .staged_view
                 .iter()
-                .find(|f| f.matches_path(&file_path))
+                .find(|f| f.matches_path(file_path))
                 .ok_or_eyre("faild search unstaged file by file path")?
         } else {
             state
                 .unstaged_view
                 .iter()
-                .find(|f| f.matches_path(&file_path))
+                .find(|f| f.matches_path(file_path))
                 .ok_or_eyre("faild search unstaged file by file path")?
         }
     };
@@ -765,12 +773,18 @@ fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
         FileScreenFocus::StagedHunks
     };
     app.app_state.ui_state.file_screen_state.pending_hunk_focus = Some(PendingHunkFocus {
-        path: file_path,
+        path: file_path.clone(),
         source_focus,
         target_focus,
         is_new_file,
     });
-    runner::exec_toggle_hunk_stage(app.git_service.clone(), app.sender.clone(), patch, reverse);
+    runner::exec_toggle_hunk_stage(
+        app.git_service.clone(),
+        app.sender.clone(),
+        file_path.to_str().unwrap_or(""),
+        patch,
+        reverse,
+    );
     app.app_state
         .ui_state
         .file_screen_state
@@ -875,6 +889,25 @@ mod tests {
         }
     }
 
+    fn service_result(repo_state: RepositoryState) -> ServiceResult {
+        #[cfg(unix)]
+        use std::os::unix::process::ExitStatusExt;
+        #[cfg(windows)]
+        use std::os::windows::process::ExitStatusExt;
+
+        ServiceResult {
+            repo_state,
+            output: std::process::Output {
+                #[cfg(any(unix, windows))]
+                status: ExitStatusExt::from_raw(0),
+                #[cfg(not(any(unix, windows)))]
+                status: todo!(),
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+            },
+        }
+    }
+
     #[test]
     fn test_update_navigate_to() {
         let mut app = create_test_app();
@@ -928,7 +961,13 @@ mod tests {
         }));
 
         let new_repo_state = RepositoryState::default();
-        let _ = update(Message::GitFinished(new_repo_state), &mut app);
+        let _ = update(
+            Message::GitFinished(
+                service_result(new_repo_state),
+                "Git command executed successfully".to_string(),
+            ),
+            &mut app,
+        );
         assert!(app.app_state.ui_state.dialog.is_none());
         assert_eq!(app.app_state.ui_state.operation_log.len(), 1);
         assert_eq!(
@@ -992,7 +1031,12 @@ mod tests {
             ],
             ..Default::default()
         };
-        finish_git(new_repo_state, &mut app).expect("finish staged hunk operation");
+        finish_git(
+            service_result(new_repo_state),
+            "finish staged hunk operation",
+            &mut app,
+        )
+        .expect("finish staged hunk operation");
 
         assert_eq!(
             app.app_state
@@ -1036,7 +1080,12 @@ mod tests {
             ],
             ..Default::default()
         };
-        finish_git(new_repo_state, &mut app).expect("finish unstaged hunk operation");
+        finish_git(
+            service_result(new_repo_state),
+            "finish unstaged hunk operation",
+            &mut app,
+        )
+        .expect("finish unstaged hunk operation");
 
         assert_eq!(
             app.app_state
@@ -1083,13 +1132,14 @@ mod tests {
         ));
 
         finish_git(
-            RepositoryState {
+            service_result(RepositoryState {
                 files: vec![
                     git_file("modified.txt", FileStatus::Modified, FileStatus::Modified),
                     git_file("other.txt", FileStatus::Modified, FileStatus::Modified),
                 ],
                 ..Default::default()
-            },
+            }),
+            "finish partial stage",
             &mut app,
         )
         .expect("finish partial stage");
@@ -1133,14 +1183,15 @@ mod tests {
         ));
 
         finish_git(
-            RepositoryState {
+            service_result(RepositoryState {
                 files: vec![git_file(
                     "modified.txt",
                     FileStatus::Modified,
                     FileStatus::Unmodified,
                 )],
                 ..Default::default()
-            },
+            }),
+            "finish final stage",
             &mut app,
         )
         .expect("finish final stage");
@@ -1178,14 +1229,15 @@ mod tests {
         ));
 
         finish_git(
-            RepositoryState {
+            service_result(RepositoryState {
                 files: vec![git_file(
                     "modified.txt",
                     FileStatus::Modified,
                     FileStatus::Modified,
                 )],
                 ..Default::default()
-            },
+            }),
+            "finish partial unstage",
             &mut app,
         )
         .expect("finish partial unstage");
@@ -1229,14 +1281,15 @@ mod tests {
         ));
 
         finish_git(
-            RepositoryState {
+            service_result(RepositoryState {
                 files: vec![git_file(
                     "modified.txt",
                     FileStatus::Unmodified,
                     FileStatus::Modified,
                 )],
                 ..Default::default()
-            },
+            }),
+            "finish final unstage",
             &mut app,
         )
         .expect("finish final unstage");

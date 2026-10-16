@@ -1,7 +1,7 @@
 //! Git処理のサービスを提供する
-use std::path::PathBuf;
+use std::{path::PathBuf, process::Output};
 
-use color_eyre::eyre::Result;
+use color_eyre::eyre::{Ok, Result};
 
 use crate::git::{
     command,
@@ -27,6 +27,10 @@ impl GitService {
             root_path: self.root_path.clone(),
             branches: parse_branch(command::branch(&self.root_path)?),
             commits: parse_log(command::log(&self.root_path, None)?),
+            remotes: command::get_remote(&self.root_path)?
+                .lines()
+                .map(str::to_owned)
+                .collect(),
             files: parse_file(command::status(&self.root_path)?),
             head: command::get_head(&self.root_path)?,
             stashes: parse_stash(command::stash_list(&self.root_path)?),
@@ -72,43 +76,58 @@ impl GitService {
     }
 
     // fetch
-    pub fn fetch(&self) -> Result<RepositoryState> {
-        command::fetch(&self.root_path)?;
-        self.load_repository_state()
+    pub fn fetch(&self) -> Result<ServiceResult> {
+        Ok(ServiceResult {
+            repo_state: self.load_repository_state()?,
+            output: command::fetch(&self.root_path)?,
+        })
     }
     // commit
     // merge
 
-    pub fn toggle_stage_hunk(&self, patch: &str, reverse: bool) -> Result<RepositoryState> {
-        command::apply_cached_patch(&self.root_path, patch, reverse)?;
-        self.load_repository_state()
+    pub fn toggle_stage_hunk(&self, patch: &str, reverse: bool) -> Result<ServiceResult> {
+        let output = command::apply_cached_patch(&self.root_path, patch, reverse)?;
+        let repo_state = self.load_repository_state()?;
+
+        Ok(ServiceResult { repo_state, output })
     }
+
     /// ファイル単位でステージングする
-    pub fn stage_file(&self, file: &str) -> Result<RepositoryState> {
-        command::add_file(&self.root_path, file)?;
-        self.load_repository_state()
+    pub fn stage_file(&self, file: &str) -> Result<ServiceResult> {
+        let output = command::add_file(&self.root_path, file)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
     }
 
     /// ファイル単位でアンステージングする
-    pub fn unstage_file(&self, file: &str) -> Result<RepositoryState> {
-        command::restore_stage(&self.root_path, file)?;
-        self.load_repository_state()
+    pub fn unstage_file(&self, file: &str) -> Result<ServiceResult> {
+        let output = command::restore_stage(&self.root_path, file)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
     }
 
     /// コミット実行し新ステータスを読み込む
-    pub fn commit(&self, message: &str) -> Result<RepositoryState> {
-        command::commit(&self.root_path, message)?;
-        self.load_repository_state()
+    pub fn commit(&self, message: &str) -> Result<ServiceResult> {
+        let output = command::commit(&self.root_path, message)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
     }
 
     pub fn load_log_by_branch(&self, branch: &str) -> Result<Vec<Commit>> {
         Ok(parse_log(command::log(&self.root_path, Some(branch))?))
     }
 
-    pub fn switch_branch(&self, branch: &str) -> Result<RepositoryState> {
-        command::switch_branch(&self.root_path, branch)?;
-        self.load_repository_state()
+    pub fn switch_branch(&self, branch: &str) -> Result<ServiceResult> {
+        let output = command::switch_branch(&self.root_path, branch)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
     }
+}
+
+#[derive(Debug)]
+pub struct ServiceResult {
+    pub repo_state: RepositoryState,
+    pub output: Output,
 }
 
 // Git root pathの取得
