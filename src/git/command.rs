@@ -8,6 +8,8 @@ use std::{
 
 use color_eyre::eyre::{Ok, OptionExt, Result, bail};
 
+use crate::git::model::MergeOption;
+
 // NOTE
 // このコマンドはgitコマンドしか使わないのでgit用に抽象化を検討する
 
@@ -199,4 +201,50 @@ pub fn switch_branch(path: &Path, branch: &str) -> Result<Output> {
 /// リモート取得
 pub fn get_remote(path: &Path) -> Result<String> {
     git_string(path, &["remote"])
+}
+
+fn delete_branch_args<'a>(branch: &'a str, force: bool) -> [&'a str; 3] {
+    if force {
+        ["branch", "-D", branch]
+    } else {
+        ["branch", "-d", branch]
+    }
+}
+
+/// ブランチ削除
+pub fn delete_branch(path: &Path, branch: &str, force: bool) -> Result<Output> {
+    let args = delete_branch_args(branch, force);
+    git_output(path, &args)
+}
+
+/// ブランチのマージ
+pub fn marge_branch(path: &Path, branch: &str, option: MergeOption) -> Result<Output> {
+    let args = match option {
+        MergeOption::Ff => &["merge", "--ff", branch],
+        MergeOption::Noff => &["merge", "--no-ff", branch],
+        MergeOption::Squash => &["merge", "--squash", branch],
+    };
+    git_output(path, args)
+}
+
+/// Cherry Pick
+pub fn cherry_pick(path: &Path, hash: &str) -> Result<Output> {
+    git_output(path, &["cherry-pick", hash])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_delete_branch_args() {
+        assert_eq!(
+            delete_branch_args("feature/hoge", false),
+            ["branch", "-d", "feature/hoge"]
+        );
+        assert_eq!(
+            delete_branch_args("feature/hoge", true),
+            ["branch", "-D", "feature/hoge"]
+        );
+    }
 }

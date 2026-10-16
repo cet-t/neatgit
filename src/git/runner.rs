@@ -124,3 +124,18 @@ pub fn exec_switch_branch(git: GitService, sender: Sender<Message>, branch: impl
         Err(e) => sender.send(Message::GitFailed(e)),
     });
 }
+
+/// ブランチの削除実行
+pub fn exec_delete_branch(
+    git: GitService,
+    sender: Sender<Message>,
+    branch: impl Into<String>,
+    force: bool,
+) {
+    let branch = branch.into();
+    let log_msg = format!("Deleted branch '{}'", &branch);
+    thread::spawn(move || match git.delete_branch(&branch, force) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}

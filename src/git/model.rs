@@ -141,3 +141,11 @@ pub enum FileStatus {
     Untracked,
     Conflicted,
 }
+
+// マージオプション
+#[derive(Debug, PartialEq, Eq)]
+pub enum MergeOption {
+    Ff,
+    Noff,
+    Squash,
+}

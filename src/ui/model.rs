@@ -196,6 +196,37 @@ pub struct ProgressDialogState {
     pub text: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BranchDeleteOption {
+    #[default]
+    Normal,
+    Force,
+}
+
+impl BranchDeleteOption {
+    pub fn toggle(&self) -> Self {
+        match self {
+            Self::Normal => Self::Force,
+            Self::Force => Self::Normal,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchDeleteDialogState {
+    pub branch_name: String,
+    pub selected_option: BranchDeleteOption,
+}
+
+impl BranchDeleteDialogState {
+    pub fn new(branch_name: impl Into<String>) -> Self {
+        Self {
+            branch_name: branch_name.into(),
+            selected_option: BranchDeleteOption::Normal,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperationLog {
     pub text: String,
@@ -237,6 +268,7 @@ pub enum Dialog {
     },
     BranchCreate(BranchDialogState),
     Progress(ProgressDialogState),
+    BranchDelete(BranchDeleteDialogState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

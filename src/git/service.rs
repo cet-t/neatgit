@@ -122,6 +122,13 @@ impl GitService {
         let repo_state = self.load_repository_state()?;
         Ok(ServiceResult { repo_state, output })
     }
+
+    /// ブランチの削除
+    pub fn delete_branch(&self, branch: &str, force: bool) -> Result<ServiceResult> {
+        let output = command::delete_branch(&self.root_path, branch, force)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
 }
 
 #[derive(Debug)]

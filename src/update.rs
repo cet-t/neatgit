@@ -26,9 +26,9 @@ use crate::{
     ui::{
         common::calc_commit_detail_row,
         model::{
-            BranchDialogState, CommandDialogState, CommitDialogState, Dialog, DiffFileView,
-            FileScreenFocus, HunkMeta, Mode, OperationLogKind, PendingHunkFocus,
-            ProgressDialogState, Screen,
+            BranchDeleteDialogState, BranchDeleteOption, BranchDialogState, CommandDialogState,
+            CommitDialogState, Dialog, DiffFileView, FileScreenFocus, HunkMeta, Mode,
+            OperationLogKind, PendingHunkFocus, ProgressDialogState, Screen,
         },
     },
 };
@@ -45,6 +45,9 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::NavigateTo(screen) => navigate_to(screen, app),
         Message::OpenCommandPalette => open_command_palette(app),
         Message::OpenBranchCreateDialog => open_branch_create_dialog(app),
+        Message::OpenBranchDeleteDialog => open_branch_delete_dialog(app),
+        Message::ToggleBranchDeleteOption => toggle_branch_delete_option(app),
+        Message::ConfirmDeleteBranch => confirm_delete_branch(app),
         Message::OpenCommitDialog => open_commit_dialog(app),
         Message::SelectNext => select_next(app),
         Message::SelectPrev => select_prev(app),
@@ -848,6 +851,56 @@ fn switch_branch(app: &Application) -> Result<()> {
     Ok(())
 }
 
+/// ブランチ削除ダイアログを開く
+fn open_branch_delete_dialog(app: &mut Application) -> Result<()> {
+    let branches = &app.app_state.repo_state.branches;
+    let index = app
+        .app_state
+        .ui_state
+        .branch_screen_state
+        .selection
+        .selected_index;
+    if let Some(branch) = branches.get(index) {
+        if branch.is_head {
+            app.app_state.ui_state.add_log(
+                format!("Cannot delete the current branch '{}'", branch.name),
+                OperationLogKind::Alert,
+            );
+            return Ok(());
+        }
+        let state = BranchDeleteDialogState::new(&branch.name);
+        app.app_state.ui_state.dialog = Some(Dialog::BranchDelete(state));
+    }
+    Ok(())
+}
+
+/// ブランチ削除オプションを切り替える
+fn toggle_branch_delete_option(app: &mut Application) -> Result<()> {
+    if let Some(Dialog::BranchDelete(state)) = &mut app.app_state.ui_state.dialog {
+        state.selected_option = state.selected_option.toggle();
+    }
+    Ok(())
+}
+
+/// ブランチ削除を実行する
+fn confirm_delete_branch(app: &mut Application) -> Result<()> {
+    if let Some(Dialog::BranchDelete(state)) = &app.app_state.ui_state.dialog {
+        let branch_name = state.branch_name.clone();
+        let force = state.selected_option == BranchDeleteOption::Force;
+        let progress_state = ProgressDialogState {
+            text: format!("Deleting branch '{}'...", branch_name),
+        };
+        app.app_state.ui_state.dialog = Some(Dialog::Progress(progress_state));
+        runner::exec_delete_branch(
+            app.git_service.clone(),
+            app.sender.clone(),
+            branch_name,
+            force,
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1298,5 +1351,77 @@ mod tests {
             app.app_state.ui_state.file_screen_state.focus,
             FileScreenFocus::UnstagedHunks
         );
+    }
+
+    #[test]
+    fn test_branch_delete_dialog_open_and_toggle() {
+        let mut app = create_test_app();
+        app.app_state.ui_state.current_screen = Screen::Branch;
+        app.app_state.repo_state.branches = vec![
+            crate::git::model::Branch {
+                name: "main".to_string(),
+                is_head: true,
+            },
+            crate::git::model::Branch {
+                name: "feature/test".to_string(),
+                is_head: false,
+            },
+        ];
+
+        // 1. HEADブランチを選択してOpenBranchDeleteDialog -> 開かずログが出る
+        app.app_state
+            .ui_state
+            .branch_screen_state
+            .selection
+            .selected_index = 0;
+        let _ = update(Message::OpenBranchDeleteDialog, &mut app);
+        assert!(app.app_state.ui_state.dialog.is_none());
+        assert_eq!(app.app_state.ui_state.operation_log.len(), 1);
+        assert_eq!(
+            app.app_state.ui_state.operation_log[0].kind(),
+            OperationLogKind::Alert
+        );
+
+        // 2. 非HEADブランチを選択してOpenBranchDeleteDialog -> Dialog::BranchDelete が開く
+        app.app_state
+            .ui_state
+            .branch_screen_state
+            .selection
+            .selected_index = 1;
+        let _ = update(Message::OpenBranchDeleteDialog, &mut app);
+        assert!(matches!(
+            app.app_state.ui_state.dialog,
+            Some(Dialog::BranchDelete(BranchDeleteDialogState {
+                ref branch_name,
+                selected_option: BranchDeleteOption::Normal,
+            })) if branch_name == "feature/test"
+        ));
+
+        // 3. ToggleBranchDeleteOption -> Force に切り替わる
+        let _ = update(Message::ToggleBranchDeleteOption, &mut app);
+        assert!(matches!(
+            app.app_state.ui_state.dialog,
+            Some(Dialog::BranchDelete(BranchDeleteDialogState {
+                selected_option: BranchDeleteOption::Force,
+                ..
+            }))
+        ));
+
+        // 4. もう一度トグル -> Normal に戻る
+        let _ = update(Message::ToggleBranchDeleteOption, &mut app);
+        assert!(matches!(
+            app.app_state.ui_state.dialog,
+            Some(Dialog::BranchDelete(BranchDeleteDialogState {
+                selected_option: BranchDeleteOption::Normal,
+                ..
+            }))
+        ));
+
+        // 5. ConfirmDeleteBranch -> Progress に移行
+        let _ = update(Message::ConfirmDeleteBranch, &mut app);
+        assert!(matches!(
+            app.app_state.ui_state.dialog,
+            Some(Dialog::Progress(_))
+        ));
     }
 }

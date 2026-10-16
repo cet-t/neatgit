@@ -77,6 +77,12 @@ pub enum Message {
     OpenCommitDialog,
     /// ブランチ作成ダイアログを開く
     OpenBranchCreateDialog,
+    /// ブランチ削除ダイアログを開く
+    OpenBranchDeleteDialog,
+    /// ブランチ削除オプションを切り替える
+    ToggleBranchDeleteOption,
+    /// ブランチ削除を実行（確定）する
+    ConfirmDeleteBranch,
     /// 現在のダイアログを閉じる
     CloseDialog,
     /// コマンド入力を受けつける
