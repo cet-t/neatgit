@@ -1,12 +1,12 @@
 //! Git処理のサービスを提供する
-use std::path::PathBuf;
+use std::{path::PathBuf, process::Output};
 
-use color_eyre::eyre::Result;
+use color_eyre::eyre::{Ok, Result};
 
 use crate::git::{
     command,
-    model::{CommitDetail, RepositoryState},
-    parser::{parse_branch, parse_diff, parse_file, parse_log, parse_stash},
+    model::{Commit, CommitDetail, DiffFile, RepositoryState},
+    parser::{parse_branch, parse_diff, parse_file, parse_log, parse_patch, parse_stash},
 };
 
 /// GitServiceの責務は
@@ -26,7 +26,11 @@ impl GitService {
         Ok(RepositoryState {
             root_path: self.root_path.clone(),
             branches: parse_branch(command::branch(&self.root_path)?),
-            commits: parse_log(command::log(&self.root_path)?),
+            commits: parse_log(command::log(&self.root_path, None)?),
+            remotes: command::get_remote(&self.root_path)?
+                .lines()
+                .map(str::to_owned)
+                .collect(),
             files: parse_file(command::status(&self.root_path)?),
             head: command::get_head(&self.root_path)?,
             stashes: parse_stash(command::stash_list(&self.root_path)?),
@@ -36,6 +40,30 @@ impl GitService {
     /// コミット詳細のHunkを読み込み
     pub fn load_commit_detail(&self, hash: &str) -> Result<CommitDetail> {
         parse_diff(&command::show_commit(&self.root_path, hash)?)
+    }
+
+    /// worktreeのdiffを取得
+    pub fn load_file_diff(&self) -> Result<Vec<DiffFile>> {
+        let mut files = parse_patch(&command::show_diff(&self.root_path)?)?;
+        let untracked = parse_file(command::status(&self.root_path)?);
+
+        for file in untracked.into_iter().filter(|file| {
+            file.index_status == crate::git::model::FileStatus::Untracked
+                && file.worktree_status == crate::git::model::FileStatus::Untracked
+        }) {
+            let path = file.path.to_string_lossy();
+            files.extend(parse_patch(&command::show_untracked_diff(
+                &self.root_path,
+                path.as_ref(),
+            )?)?);
+        }
+
+        Ok(files)
+    }
+
+    /// indexのdiffを取得
+    pub fn load_staged_file_diff(&self) -> Result<Vec<DiffFile>> {
+        parse_patch(&command::show_staged_diff(&self.root_path)?)
     }
 
     // Gitで使える機能は以下に追加する
@@ -48,12 +76,65 @@ impl GitService {
     }
 
     // fetch
-    pub fn fetch(&self) -> Result<RepositoryState> {
-        command::fetch(&self.root_path)?;
-        self.load_repository_state()
+    pub fn fetch(&self) -> Result<ServiceResult> {
+        Ok(ServiceResult {
+            repo_state: self.load_repository_state()?,
+            output: command::fetch(&self.root_path)?,
+        })
     }
     // commit
     // merge
+
+    pub fn toggle_stage_hunk(&self, patch: &str, reverse: bool) -> Result<ServiceResult> {
+        let output = command::apply_cached_patch(&self.root_path, patch, reverse)?;
+        let repo_state = self.load_repository_state()?;
+
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// ファイル単位でステージングする
+    pub fn stage_file(&self, file: &str) -> Result<ServiceResult> {
+        let output = command::add_file(&self.root_path, file)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// ファイル単位でアンステージングする
+    pub fn unstage_file(&self, file: &str) -> Result<ServiceResult> {
+        let output = command::restore_stage(&self.root_path, file)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// コミット実行し新ステータスを読み込む
+    pub fn commit(&self, message: &str) -> Result<ServiceResult> {
+        let output = command::commit(&self.root_path, message)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    pub fn load_log_by_branch(&self, branch: &str) -> Result<Vec<Commit>> {
+        Ok(parse_log(command::log(&self.root_path, Some(branch))?))
+    }
+
+    pub fn switch_branch(&self, branch: &str) -> Result<ServiceResult> {
+        let output = command::switch_branch(&self.root_path, branch)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// ブランチの削除
+    pub fn delete_branch(&self, branch: &str, force: bool) -> Result<ServiceResult> {
+        let output = command::delete_branch(&self.root_path, branch, force)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+}
+
+#[derive(Debug)]
+pub struct ServiceResult {
+    pub repo_state: RepositoryState,
+    pub output: Output,
 }
 
 // Git root pathの取得

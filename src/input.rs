@@ -1,10 +1,12 @@
 //! ユーザーからのインプットに関するモジュール
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui_textarea::TextArea;
 
 use crate::{
     message::Message,
     ui::model::{
-        BranchDialogState, CommandDialogState, CommitDialogState, Dialog, Mode, Screen, UiState,
+        BranchDeleteDialogState, BranchDialogState, CommandDialogState, CommitDialogState, Dialog,
+        FileScreenFocus, Mode, Screen, UiState,
     },
 };
 
@@ -36,8 +38,11 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
         // 各ダイアログ固有のキーバインド
         match dialog {
             Dialog::CommandPalette(state) => handle_command_palette_event(event, state),
-            Dialog::Commit(state) => handle_commit_dialog_event(event, state),
+            Dialog::Commit { state, textarea } => {
+                handle_commit_dialog_event(event, state, &textarea)
+            }
             Dialog::BranchCreate(state) => handle_branch_create_dialog_event(event, state),
+            Dialog::BranchDelete(state) => handle_branch_delete_dialog_event(event, state),
             Dialog::Progress(_) => Message::None,
         }
     } else {
@@ -88,13 +93,40 @@ fn handle_command_palette_event(_event: &KeyEvent, _dialog: &CommandDialogState)
 }
 
 /// Commit Dialogのキーバインドを定義
-fn handle_commit_dialog_event(_event: &KeyEvent, _dialog: &CommitDialogState) -> Message {
-    Message::None
+fn handle_commit_dialog_event(
+    event: &KeyEvent,
+    _dialog: &CommitDialogState,
+    textarea: &TextArea,
+) -> Message {
+    match event.code {
+        KeyCode::Char('s') => {
+            if event.modifiers.contains(KeyModifiers::CONTROL) {
+                Message::Commit(textarea.lines().join("\n")) // Ctl + Enterでコミット実行
+            } else {
+                Message::UpdateTextArea(*event)
+            }
+        }
+        _ => Message::UpdateTextArea(*event),
+    }
 }
 
 /// Branch Create Dialogのキーバインドを定義
-fn handle_branch_create_dialog_event(_event: &KeyEvent, _dialog: &BranchDialogState) -> Message {
+fn handle_branch_create_dialog_event(_event: &KeyEvent, _state: &BranchDialogState) -> Message {
     Message::None
+}
+
+/// Branch Delete Dialogのキーバインドを定義
+fn handle_branch_delete_dialog_event(
+    event: &KeyEvent,
+    _state: &BranchDeleteDialogState,
+) -> Message {
+    match event.code {
+        KeyCode::Up | KeyCode::Down | KeyCode::Char('k') | KeyCode::Char('j') | KeyCode::Tab => {
+            Message::ToggleBranchDeleteOption
+        }
+        KeyCode::Enter => Message::ConfirmDeleteBranch,
+        _ => Message::None,
+    }
 }
 
 /// ログスクリーンイベントの操作
@@ -109,7 +141,7 @@ fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreen
             _ => Message::None,
         },
         Mode::Detail => match event.code {
-            KeyCode::Esc => Message::CommitDetailClosed,
+            KeyCode::Esc => Message::DetailClosed,
             KeyCode::Down => Message::SelectNext,
             KeyCode::Char('j') => Message::SelectNext,
             KeyCode::Up => Message::SelectPrev,
@@ -121,10 +153,29 @@ fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreen
 
 /// ブランチスクリーンの操作
 fn handle_branch_screen_event(
-    _event: &KeyEvent,
-    _state: &crate::ui::model::BranchScreenState,
+    key: &KeyEvent,
+    state: &crate::ui::model::BranchScreenState,
 ) -> Message {
-    Message::None
+    match state.mode {
+        Mode::List => match key.code {
+            KeyCode::Down => Message::SelectNext,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Up => Message::SelectPrev,
+            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Enter => Message::BranchSelected,
+            KeyCode::Char('s') => Message::Switch,
+            KeyCode::Char('d') => Message::OpenBranchDeleteDialog,
+            _ => Message::None,
+        },
+        Mode::Detail => match key.code {
+            KeyCode::Down => Message::SelectNext,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Up => Message::SelectPrev,
+            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Esc => Message::DetailClosed,
+            _ => Message::None,
+        },
+    }
 }
 
 /// スタッシュスクリーンの操作
@@ -137,10 +188,53 @@ fn handle_stash_screen_event(
 
 /// ファイルスクリーンの操作
 fn handle_file_screen_event(
-    _event: &KeyEvent,
-    _state: &crate::ui::model::FileScreenState,
+    event: &KeyEvent,
+    state: &crate::ui::model::FileScreenState,
 ) -> Message {
-    Message::None
+    match state.focus {
+        FileScreenFocus::Files => match event.code {
+            KeyCode::Down => Message::SelectNext,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Up => Message::SelectPrev,
+            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Enter => Message::FileSelected,
+            KeyCode::Char('u') => Message::ToggleStage,
+            KeyCode::Char('C') => Message::OpenCommitDialog,
+            _ => Message::None,
+        },
+        FileScreenFocus::StagedHunks => match event.code {
+            KeyCode::Esc => Message::SelectionCleared,
+            KeyCode::Down => Message::SelectNext,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Up => Message::SelectPrev,
+            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Char('u') => Message::ToggleStage,
+            KeyCode::Char('h') => {
+                if event.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::FocusLeft
+                } else {
+                    Message::None
+                }
+            }
+            _ => Message::None,
+        },
+        FileScreenFocus::UnstagedHunks => match event.code {
+            KeyCode::Esc => Message::SelectionCleared,
+            KeyCode::Down => Message::SelectNext,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Up => Message::SelectPrev,
+            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Char('u') => Message::ToggleStage,
+            KeyCode::Char('l') => {
+                if event.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::FocusRight
+                } else {
+                    Message::None
+                }
+            }
+            _ => Message::None,
+        },
+    }
 }
 
 #[cfg(test)]
@@ -195,6 +289,56 @@ mod tests {
         assert!(matches!(event_to_message(&event_1, &ui), Message::None));
 
         // EscキーはProgress中でもダイアログキャンセル（CloseDialog）できること
+        assert!(matches!(
+            event_to_message(&event_esc, &ui),
+            Message::CloseDialog
+        ));
+    }
+
+    #[test]
+    fn test_event_to_message_branch_screen_delete() {
+        let mut ui = UiState::default();
+        ui.current_screen = Screen::Branch;
+
+        let event_d = make_key_event(KeyCode::Char('d'));
+        assert!(matches!(
+            event_to_message(&event_d, &ui),
+            Message::OpenBranchDeleteDialog
+        ));
+    }
+
+    #[test]
+    fn test_event_to_message_branch_delete_dialog() {
+        let mut ui = UiState::default();
+        ui.dialog = Some(Dialog::BranchDelete(BranchDeleteDialogState::new(
+            "feature/test",
+        )));
+
+        let event_j = make_key_event(KeyCode::Char('j'));
+        assert!(matches!(
+            event_to_message(&event_j, &ui),
+            Message::ToggleBranchDeleteOption
+        ));
+
+        let event_k = make_key_event(KeyCode::Char('k'));
+        assert!(matches!(
+            event_to_message(&event_k, &ui),
+            Message::ToggleBranchDeleteOption
+        ));
+
+        let event_down = make_key_event(KeyCode::Down);
+        assert!(matches!(
+            event_to_message(&event_down, &ui),
+            Message::ToggleBranchDeleteOption
+        ));
+
+        let event_enter = make_key_event(KeyCode::Enter);
+        assert!(matches!(
+            event_to_message(&event_enter, &ui),
+            Message::ConfirmDeleteBranch
+        ));
+
+        let event_esc = make_key_event(KeyCode::Esc);
         assert!(matches!(
             event_to_message(&event_esc, &ui),
             Message::CloseDialog

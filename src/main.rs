@@ -36,7 +36,7 @@ fn main() -> Result<()> {
     event::start_event_polling(240, app.sender.clone());
 
     //以下、ループ内でメッセージの受信とappの更新を行なう
-    let _ = ratatui::run(|terminal| run_app(terminal, app));
+    let _ = ratatui::run(|terminal| run_app(terminal, app))?;
 
     Ok(())
 }
@@ -50,7 +50,7 @@ fn run_app(terminal: &mut DefaultTerminal, mut app: Application) -> Result<()> {
             Message::TerminalEvent(e) => event_to_message(&e, &app.app_state.ui_state),
             msg => msg,
         };
-        let _ = update(message, &mut app);
+        let _ = update(message, &mut app)?;
     }
     Ok(())
 }

@@ -3,18 +3,19 @@
 use ratatui::{
     style::Stylize,
     text::{Line, Span},
+    widgets::ListItem,
 };
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
-    git::model::{Commit, CommitDetail, DiffStat},
+    git::model::{Commit, CommitDetail, DiffFile, DiffLineKind, DiffStat, Hunk, HunkHeader},
     ui::model::StatLine,
 };
 
 const MAX_GRAPH_WIDTH: usize = 50; // スタットグラフの最大表示幅
 
 /// スタットバー表示の計算
-pub fn calc_stat_bar(diff_stats: &Vec<DiffStat>) -> Vec<StatLine> {
+pub fn calc_stat_bar(diff_stats: &[DiffStat]) -> Vec<StatLine> {
     // 最大変更量の計算
     let max_changes = diff_stats
         .iter()
@@ -47,21 +48,17 @@ pub fn calc_stat_bar(diff_stats: &Vec<DiffStat>) -> Vec<StatLine> {
         .map(|stat| {
             let total = stat.add.unwrap_or(0) + stat.delete.unwrap_or(0);
             let add = if total > MAX_GRAPH_WIDTH {
-                if max_changes != 0 {
-                    stat.add.unwrap_or(0) * MAX_GRAPH_WIDTH / max_changes
-                } else {
-                    0
-                }
+                (stat.add.unwrap_or(0) * MAX_GRAPH_WIDTH)
+                    .checked_div(max_changes)
+                    .unwrap_or(0)
             } else {
                 stat.add.unwrap_or(0)
             };
 
             let del = if total > MAX_GRAPH_WIDTH {
-                if max_changes != 0 {
-                    stat.delete.unwrap_or(0) * MAX_GRAPH_WIDTH / max_changes
-                } else {
-                    0
-                }
+                (stat.delete.unwrap_or(0) * MAX_GRAPH_WIDTH)
+                    .checked_div(max_changes)
+                    .unwrap_or(0)
             } else {
                 stat.delete.unwrap_or(0)
             };
@@ -82,12 +79,26 @@ pub fn calc_stat_bar(diff_stats: &Vec<DiffStat>) -> Vec<StatLine> {
         .collect()
 }
 
+/// 指定されたHunkの開始位置
+pub fn calc_hunk_start_line(file: &DiffFile, index: usize) -> usize {
+    if index == 0 {
+        0
+    } else {
+        file.hunks
+            .iter()
+            .map(|hunk| hunk.lines.len())
+            .take(index)
+            .sum::<usize>()
+            + 1
+    }
+}
+
 /// スタット表示部分の作成
 pub fn create_stat_line(stat: &StatLine) -> Vec<Span<'static>> {
     vec![
         Span::from(stat.file_name.clone()).blue(),
         Span::from(" ".repeat(stat.name_padding)),
-        Span::from(format!(" | ")),
+        Span::from(" | ".to_string()),
         Span::from(" ".repeat(stat.changes_padding)),
         Span::from(stat.total.to_string()),
         Span::from(" "),
@@ -97,7 +108,7 @@ pub fn create_stat_line(stat: &StatLine) -> Vec<Span<'static>> {
 }
 
 /// スタットサマリーの作成
-pub fn create_stat_summary(stats: &Vec<DiffStat>) -> Line<'static> {
+pub fn create_stat_summary(stats: &[DiffStat]) -> Line<'static> {
     let file_cnt = stats.len();
     let add_sum: usize = stats.iter().map(|stat| stat.add.unwrap_or(0)).sum();
     let del_sum: usize = stats.iter().map(|stat| stat.delete.unwrap_or(0)).sum();
@@ -129,8 +140,164 @@ pub fn calc_commit_detail_row(commit_detail: &CommitDetail, commit: &Commit) -> 
                 .sum::<usize>()
         })
         .sum();
-    let total = header_len + message_body_len + stat_len + file_cnt + hunk_header_cnt + total_hunks;
-    total
+
+    header_len + message_body_len + stat_len + file_cnt + hunk_header_cnt + total_hunks
+}
+
+/// Hunk Headerの表示用Lineを生成
+pub fn create_hunk_header(header: &HunkHeader) -> Line<'_> {
+    let line = format!(
+        "@ -{},{} +{},{} @",
+        header.old_start, header.old_count, header.new_start, header.new_count
+    );
+    let mut spans: Vec<Span> = vec![];
+    spans.push(Span::from(line).cyan());
+    if let Some(sec) = &header.section {
+        spans.push(Span::from(" "));
+        spans.push(Span::from(sec));
+    }
+    Line::from(spans)
+}
+
+/// Mergeコミットの場合の詳細表示へ表示行を作成
+pub fn create_marge_line<'a>(commit: &'a Commit) -> Vec<Span<'a>> {
+    let mut vec = vec![Span::from("Merge:")];
+    for hash in &commit.parents {
+        vec.push(Span::from(format!(" {}", &hash[..8])));
+    }
+    vec
+}
+
+/// Hunkを描画用の行を生成する
+///
+/// # Arguments
+///
+/// - `hunk` - Hunkの参照
+/// - `is_selected` - Hunkが選択中かどうか
+/// - `width` - 描画エリアの横幅(文末のスペース埋め不要な場合はNone)
+///
+/// # Returns
+///
+/// 表示行をLineとしてVectorで返す
+pub fn create_hunk_lines<'a>(
+    hunk: &'a Hunk,
+    is_selected: bool,
+    width: Option<u16>,
+) -> Vec<Line<'a>> {
+    let mut vec = vec![create_hunk_header(&hunk.header)];
+    for line in &hunk.lines {
+        let padding = width
+            .unwrap_or(0)
+            .saturating_sub(UnicodeWidthStr::width(line.text.as_str()) as u16);
+        let new_line = match line.kind {
+            DiffLineKind::Add => {
+                if is_selected {
+                    Line::from(vec![
+                        Span::from(&line.text).black(),
+                        Span::from(" ".repeat(padding.into())),
+                    ])
+                    .on_light_blue()
+                } else {
+                    Line::from(Span::from(&line.text).green())
+                }
+            }
+            DiffLineKind::Delete => {
+                if is_selected {
+                    Line::from(vec![
+                        Span::from(&line.text).black(),
+                        Span::from(" ".repeat(padding.into())),
+                    ])
+                    .on_gray()
+                } else {
+                    Line::from(Span::from(&line.text).red())
+                }
+            }
+            _ => Line::from(&line.text as &str).white(),
+        };
+        vec.push(new_line);
+    }
+    vec
+}
+
+/// File画面用のdiff Hunk表示用
+pub fn create_diff_hunks<'a>(
+    file: &'a DiffFile,
+    index: Option<usize>,
+    width: u16,
+) -> Vec<Line<'a>> {
+    let mut lines: Vec<Line<'_>> = vec![];
+    for (i, hunk) in file.hunks.iter().enumerate() {
+        let mut vec = match index {
+            Some(n) => create_hunk_lines(hunk, i == n, Some(width)),
+            None => create_hunk_lines(hunk, false, Some(width)),
+        };
+        lines.append(&mut vec);
+    }
+    lines
+}
+
+/// Log画面用のdiff表示用
+pub fn create_diff_file_lines(file: &DiffFile) -> Vec<Line<'_>> {
+    // TODO: バイナリファイルかどうかの判定
+    // Hunkの有無を調べる
+    let is_binary: bool = false;
+
+    let mut lines: Vec<Line<'_>> = vec![];
+    match (&file.old_name, &file.new_name) {
+        (None, Some(new_name)) => {
+            // 新規作成
+            lines.push(Line::from(format!(
+                "diff --git a/{}, b/{}",
+                new_name, new_name
+            )));
+        }
+        (Some(old_name), Some(new_name)) => {
+            // 更新
+            lines.push(Line::from(format!(
+                "diff --git a/{}, b/{}",
+                old_name, new_name
+            )));
+        }
+        (Some(old_name), None) => {
+            // 削除
+            lines.push(Line::from(format!(
+                "diff --git a/{}, b/{}",
+                old_name, old_name
+            )));
+        }
+        _ => {} // 新旧どちらもNoneの場合は何もしない
+    }
+    // hunksの追加
+    if !is_binary {
+        for hunk in &file.hunks {
+            lines.append(&mut create_hunk_lines(hunk, false, None));
+        }
+    } else {
+        // バリナリファイルである旨の記述
+    }
+    lines
+}
+
+/// CommitsからList表示用のListItemの配列を作成
+pub fn create_commit_list(commits: &[Commit]) -> Vec<ListItem<'_>> {
+    commits
+        .iter()
+        .map(|x| ListItem::from(Line::from(create_commit_line(x))))
+        .collect()
+}
+
+/// コミットの表示行を作成
+pub fn create_commit_line<'a>(commit: &'a Commit) -> Vec<Span<'a>> {
+    let vec: Vec<Span<'_>> = vec![
+        Span::from(&commit.hash[..8]).blue(),
+        Span::from(" "),
+        Span::from(&commit.time).yellow(),
+        Span::from(" "),
+        Span::from(&commit.author),
+        Span::from(" "),
+        Span::from(&commit.message),
+    ];
+    vec
 }
 
 #[cfg(test)]

@@ -1,14 +1,20 @@
 //! アプリケーションから外部のコマンドを実行するためのモジュール
 
 use std::{
-    path::PathBuf,
-    process::{Command, Output},
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
 };
 
-use color_eyre::eyre::{Ok, Result, bail};
+use color_eyre::eyre::{Ok, OptionExt, Result, bail};
+
+use crate::git::model::MergeOption;
+
+// NOTE
+// このコマンドはgitコマンドしか使わないのでgit用に抽象化を検討する
 
 /// コマンド実行用の抽象関数
-fn execute_output(path: &PathBuf, command: &str, args: &[&str]) -> Result<Output> {
+fn execute_output(path: &Path, command: &str, args: &[&str]) -> Result<Output> {
     let output = Command::new(command)
         .current_dir(path)
         .args(args)
@@ -23,34 +29,58 @@ fn execute_output(path: &PathBuf, command: &str, args: &[&str]) -> Result<Output
 }
 
 /// String戻り値とするコマンド実行関数
-fn execute_string(path: &PathBuf, command: &str, args: &[&str]) -> Result<String> {
+fn execute_string(path: &Path, command: &str, args: &[&str]) -> Result<String> {
     let output = execute_output(path, command, args)?;
     Ok(String::from_utf8(output.stdout)?.trim().to_owned())
 }
 
+/// パッチとして扱う出力をそのまま文字列で返す。
+///
+/// unified diffでは先頭が空白だけの行もhunkの文脈行として意味を持つため、
+/// `trim` してはならない。
+fn execute_raw_string(path: &Path, command: &str, args: &[&str]) -> Result<String> {
+    let output = execute_output(path, command, args)?;
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+fn git_output(path: &Path, args: &[&str]) -> Result<Output> {
+    execute_output(path, "git", args)
+}
+
+fn git_string(path: &Path, args: &[&str]) -> Result<String> {
+    execute_string(path, "git", args)
+}
+
+fn git_raw_string(path: &Path, args: &[&str]) -> Result<String> {
+    execute_raw_string(path, "git", args)
+}
+
 /// Status取得
 pub fn status(path: &PathBuf) -> Result<String> {
-    execute_string(path, "git", &["status", "--porcelain=v2"])
+    git_string(path, &["status", "--porcelain=v2"])
 }
 
 /// Log取得
-pub fn log(path: &PathBuf) -> Result<String> {
-    execute_string(path, "git", &["log", "--pretty=format:%H|%P|%an|%as|%s"])
+///
+/// ## args:
+/// 特定のブランチについてLogを取得したい場合: Some(branch)
+/// 現在のブランチについてLogを取得したい場合: None
+pub fn log(path: &PathBuf, branch: Option<&str>) -> Result<String> {
+    let args = match branch {
+        Some(branch) => vec!["log", "--pretty=format:%H|%P|%an|%as|%s", branch],
+        None => vec!["log", "--pretty=format:%H|%P|%an|%as|%s"],
+    };
+    git_string(path, &args)
 }
 
 /// Branch取得
 pub fn branch(path: &PathBuf) -> Result<String> {
-    execute_string(
-        path,
-        "git",
-        &["branch", "--format=%(HEAD)%09%(refname:short)"],
-    )
+    git_string(path, &["branch", "--format=%(HEAD)%09%(refname:short)"])
 }
 
 /// fetchの実行
-pub fn fetch(path: &PathBuf) -> Result<()> {
-    execute_output(path, "git", &["fetch"])?;
-    Ok(())
+pub fn fetch(path: &PathBuf) -> Result<Output> {
+    git_output(path, &["fetch"])
 }
 
 /// Gitのrootを取得
@@ -64,25 +94,24 @@ pub fn root_path() -> Result<PathBuf> {
 
 /// stash listを取得
 pub fn stash_list(path: &PathBuf) -> Result<String> {
-    execute_string(path, "git", &["stash", "list", "--format=%gd|%H|%gs"])
+    git_string(path, &["stash", "list", "--format=%gd|%H|%gs"])
 }
 
 /// HEADを取得
 pub fn get_head(path: &PathBuf) -> Result<String> {
-    execute_string(path, "git", &["rev-parse", "HEAD"])
+    git_string(path, &["rev-parse", "HEAD"])
 }
 
 /// Git pull コマンド
 pub fn pull(path: &PathBuf) -> Result<()> {
-    execute_output(path, "git", &["pull"])?;
+    git_output(path, &["pull"])?;
     Ok(())
 }
 
 /// Git Showを実行し各コミットのHunkを取得
 pub fn show_commit(path: &PathBuf, commit_hash: &str) -> Result<String> {
-    execute_string(
+    git_string(
         path,
-        "git",
         &[
             "show",
             "--no-color",
@@ -92,4 +121,130 @@ pub fn show_commit(path: &PathBuf, commit_hash: &str) -> Result<String> {
             commit_hash,
         ],
     )
+}
+
+pub fn show_diff(path: &Path) -> Result<String> {
+    git_raw_string(path, &["diff", "--no-color"])
+}
+
+pub fn show_staged_diff(path: &Path) -> Result<String> {
+    git_raw_string(path, &["diff", "--no-color", "--cached"])
+}
+
+/// 未追跡ファイルを空ファイルとの差分として取得する。
+/// `git diff --no-index` は差分がある場合に終了コード 1 を返す。
+pub fn show_untracked_diff(path: &Path, file: &str) -> Result<String> {
+    let output = Command::new("git")
+        .current_dir(path)
+        .args(["diff", "--no-index", "--no-color", "--", "/dev/null", file])
+        .output()?;
+
+    if !output.status.success() && output.status.code() != Some(1) {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("{}", stderr.trim());
+    }
+
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+pub fn apply_cached_patch(path: &Path, patch: &str, reverse: bool) -> Result<Output> {
+    let args = if reverse {
+        vec!["apply", "--cached", "--reverse"]
+    } else {
+        vec!["apply", "--cached"]
+    };
+    let mut child = Command::new("git")
+        .args(args)
+        .current_dir(path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .as_mut()
+        .ok_or_eyre("failed to open git stdin")?
+        .write_all(patch.as_bytes())?;
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("{}", stderr.trim());
+    }
+    Ok(output)
+}
+
+/// ファイルのindexへのadd
+pub fn add_file(path: &Path, file: &str) -> Result<Output> {
+    git_output(path, &["add", file])
+}
+
+/// ファイルのリストア
+pub fn restore_stage(path: &Path, file: &str) -> Result<Output> {
+    git_output(path, &["restore", "--staged", file])
+}
+
+/// コミットを実行
+pub fn commit(path: &Path, message: &str) -> Result<Output> {
+    git_output(path, &["commit", "-m", message])
+}
+
+/// ブランチ名を指定してコミットログを取得する
+pub fn log_by_branch(path: &Path, branch: &str) -> Result<Output> {
+    git_output(path, &["log", branch, "--pretty=format:%H|%P|%an|%as|%s"])
+}
+
+/// ブランチ切り替え
+pub fn switch_branch(path: &Path, branch: &str) -> Result<Output> {
+    git_output(path, &["checkout", branch])
+}
+
+/// リモート取得
+pub fn get_remote(path: &Path) -> Result<String> {
+    git_string(path, &["remote"])
+}
+
+fn delete_branch_args<'a>(branch: &'a str, force: bool) -> [&'a str; 3] {
+    if force {
+        ["branch", "-D", branch]
+    } else {
+        ["branch", "-d", branch]
+    }
+}
+
+/// ブランチ削除
+pub fn delete_branch(path: &Path, branch: &str, force: bool) -> Result<Output> {
+    let args = delete_branch_args(branch, force);
+    git_output(path, &args)
+}
+
+/// ブランチのマージ
+pub fn marge_branch(path: &Path, branch: &str, option: MergeOption) -> Result<Output> {
+    let args = match option {
+        MergeOption::Ff => &["merge", "--ff", branch],
+        MergeOption::Noff => &["merge", "--no-ff", branch],
+        MergeOption::Squash => &["merge", "--squash", branch],
+    };
+    git_output(path, args)
+}
+
+/// Cherry Pick
+pub fn cherry_pick(path: &Path, hash: &str) -> Result<Output> {
+    git_output(path, &["cherry-pick", hash])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_delete_branch_args() {
+        assert_eq!(
+            delete_branch_args("feature/hoge", false),
+            ["branch", "-d", "feature/hoge"]
+        );
+        assert_eq!(
+            delete_branch_args("feature/hoge", true),
+            ["branch", "-D", "feature/hoge"]
+        );
+    }
 }

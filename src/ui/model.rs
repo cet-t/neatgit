@@ -1,4 +1,8 @@
-use crate::git::model::CommitDetail;
+use std::path::{Path, PathBuf};
+
+use ratatui_textarea::TextArea;
+
+use crate::git::model::{Commit, CommitDetail, DiffFile, GitFile};
 
 // UIの状態を保持する構造体
 #[derive(Debug, Default)]
@@ -83,18 +87,94 @@ pub enum Mode {
     Detail,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FileScreenFocus {
+    #[default]
+    Files,
+    StagedHunks,
+    UnstagedHunks,
+}
+
+/// 非同期の Hunk ステージ操作が完了した後に復元する選択とフォーカス情報。
+#[derive(Debug)]
+pub struct PendingHunkFocus {
+    pub path: PathBuf,
+    pub source_focus: FileScreenFocus,
+    pub target_focus: FileScreenFocus,
+    pub is_new_file: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct FileScreenState {
-    pub selection: ListSelection,
-    pub focus: Focus,
-    pub detail_scroll: usize,
+    pub focus: FileScreenFocus,
+    pub file_select: ListSelection,
+    pub unstaged_cursor: ListSelection,
+    pub staged_cursor: ListSelection,
+    pub unstaged_view: Vec<DiffFileView>,
+    pub staged_view: Vec<DiffFileView>,
+    pub pending_hunk_focus: Option<PendingHunkFocus>,
+}
+
+impl FileScreenState {
+    pub fn get_selected_unstaged_view(&self, files: &[GitFile]) -> Option<&DiffFileView> {
+        let path = &files.get(self.file_select.selected_index)?.path;
+        self.unstaged_view
+            .iter()
+            .find(|view| view.matches_path(path))
+    }
+
+    pub fn get_selected_staged_view(&self, files: &[GitFile]) -> Option<&DiffFileView> {
+        let path = &files.get(self.file_select.selected_index)?.path;
+        self.staged_view.iter().find(|view| view.matches_path(path))
+    }
+}
+
+#[derive(Debug)]
+pub struct DiffFileView {
+    pub file: DiffFile,
+    pub hunks_meta: Vec<HunkMeta>,
+}
+
+impl DiffFileView {
+    /// 選択行から選択されたHunkのIndexを返す
+    pub fn get_selected_hunk(&self, line_num: usize) -> Option<usize> {
+        self.hunks_meta
+            .iter()
+            .find(|hm| hm.is_selected(line_num))
+            .map(|hm| hm.index)
+    }
+
+    pub fn matches_path(&self, path: &Path) -> bool {
+        let name = self
+            .file
+            .new_name
+            .as_deref()
+            .or(self.file.old_name.as_deref());
+
+        name == Some(path.to_string_lossy().as_ref())
+    }
+}
+
+#[derive(Debug)]
+pub struct HunkMeta {
+    pub index: usize,
+    pub start: usize,
+    pub end: usize,
+}
+
+impl HunkMeta {
+    pub fn is_selected(&self, line_num: usize) -> bool {
+        self.start <= line_num && self.end > line_num
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct BranchScreenState {
     pub selection: ListSelection,
-    pub focus: Focus,
-    pub detail_scroll: usize,
+    pub mode: Mode,
+    pub detail_selection: ListSelection,
+    pub detail_len: usize,
+    pub commits: Option<Vec<Commit>>,
 }
 
 #[derive(Debug, Default)]
@@ -114,6 +194,37 @@ pub struct BranchDialogState {}
 #[derive(Debug, Default)]
 pub struct ProgressDialogState {
     pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BranchDeleteOption {
+    #[default]
+    Normal,
+    Force,
+}
+
+impl BranchDeleteOption {
+    pub fn toggle(&self) -> Self {
+        match self {
+            Self::Normal => Self::Force,
+            Self::Force => Self::Normal,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchDeleteDialogState {
+    pub branch_name: String,
+    pub selected_option: BranchDeleteOption,
+}
+
+impl BranchDeleteDialogState {
+    pub fn new(branch_name: impl Into<String>) -> Self {
+        Self {
+            branch_name: branch_name.into(),
+            selected_option: BranchDeleteOption::Normal,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,9 +262,13 @@ pub enum Screen {
 #[derive(Debug)]
 pub enum Dialog {
     CommandPalette(CommandDialogState),
-    Commit(CommitDialogState),
+    Commit {
+        state: CommitDialogState,
+        textarea: TextArea<'static>,
+    },
     BranchCreate(BranchDialogState),
     Progress(ProgressDialogState),
+    BranchDelete(BranchDeleteDialogState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

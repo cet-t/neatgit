@@ -52,6 +52,8 @@ pub fn render(frame: &mut Frame, app: &Application) {
     state::render(frame, app, sub_left);
     history::render(frame, app, sub_right);
 
-    dialog::progress::render(frame, app, frame.area());
     dialog::command_pad::render(frame, app, frame.area());
+    dialog::commit::render(frame, app, frame.area());
+    dialog::branch_delete::render(frame, app, frame.area());
+    dialog::progress::render(frame, app, frame.area());
 }

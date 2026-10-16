@@ -6,6 +6,7 @@ pub struct RepositoryState {
     pub root_path: std::path::PathBuf,
     pub branches: Vec<Branch>,
     pub commits: Vec<Commit>,
+    pub remotes: Vec<String>,
     pub head: String,
     pub files: Vec<GitFile>,
     pub stashes: Vec<Stash>,
@@ -75,6 +76,10 @@ pub struct DiffFile {
     pub old_name: Option<String>,
     pub new_name: Option<String>,
     pub index: String,
+    /// `new file mode` 行に含まれるファイルモード。
+    pub new_file_mode: Option<String>,
+    /// Git がバイナリ差分として扱ったファイルかどうか。
+    pub is_binary: bool,
     pub hunks: Vec<Hunk>,
 }
 
@@ -135,4 +140,12 @@ pub enum FileStatus {
     Copied,
     Untracked,
     Conflicted,
+}
+
+// マージオプション
+#[derive(Debug, PartialEq, Eq)]
+pub enum MergeOption {
+    Ff,
+    Noff,
+    Squash,
 }
