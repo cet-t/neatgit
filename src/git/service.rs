@@ -129,6 +129,13 @@ impl GitService {
         let repo_state = self.load_repository_state()?;
         Ok(ServiceResult { repo_state, output })
     }
+
+    /// ブランチの作成
+    pub fn create_branch(&self, branch: &str) -> Result<ServiceResult> {
+        let output = command::create_branch(&self.root_path, branch)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
 }
 
 #[derive(Debug)]

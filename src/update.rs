@@ -26,9 +26,9 @@ use crate::{
     ui::{
         common::calc_commit_detail_row,
         model::{
-            BranchDeleteDialogState, BranchDeleteOption, BranchDialogState, CommandDialogState,
-            CommitDialogState, Dialog, DiffFileView, FileScreenFocus, HunkMeta, Mode,
-            OperationLogKind, PendingHunkFocus, ProgressDialogState, Screen,
+            BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
+            CommandDialogState, CommitDialogState, Dialog, DiffFileView, FileScreenFocus, HunkMeta,
+            Mode, OperationLogKind, PendingHunkFocus, ProgressDialogState, Screen,
         },
     },
 };
@@ -47,6 +47,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::OpenBranchCreateDialog => open_branch_create_dialog(app),
         Message::OpenBranchDeleteDialog => open_branch_delete_dialog(app),
         Message::ToggleBranchDeleteOption => toggle_branch_delete_option(app),
+        Message::CreateBranch(branch_name) => create_branch(app, &branch_name),
         Message::ConfirmDeleteBranch => confirm_delete_branch(app),
         Message::OpenCommitDialog => open_commit_dialog(app),
         Message::SelectNext => select_next(app),
@@ -322,8 +323,9 @@ fn open_command_palette(app: &mut Application) -> Result<()> {
 
 /// Branch作成ダイアログを開く
 fn open_branch_create_dialog(app: &mut Application) -> Result<()> {
-    let state = BranchDialogState {};
-    app.app_state.ui_state.dialog = Some(Dialog::BranchCreate(state));
+    let state = BranchCreateDialogState {};
+    let textarea = TextArea::default();
+    app.app_state.ui_state.dialog = Some(Dialog::BranchCreate { state, textarea });
     Ok(())
 }
 
@@ -802,7 +804,15 @@ fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
 }
 
 fn update_textarea(app: &mut Application, key: KeyEvent) -> Result<()> {
+    // コミット作成ダイアログ
     if let Some(Dialog::Commit { state: _, textarea }) = app.app_state.ui_state.dialog.as_mut() {
+        textarea.input(key);
+    }
+
+    // ブランチ作成ダイアログ
+    if let Some(Dialog::BranchCreate { state: _, textarea }) =
+        app.app_state.ui_state.dialog.as_mut()
+    {
         textarea.input(key);
     }
     Ok(())
@@ -897,6 +907,22 @@ fn confirm_delete_branch(app: &mut Application) -> Result<()> {
             branch_name,
             force,
         );
+    }
+    Ok(())
+}
+
+/// ブランチ作成
+fn create_branch(app: &mut Application, branch_name: &str) -> Result<()> {
+    if let Some(Dialog::BranchCreate {
+        state: _,
+        textarea: _,
+    }) = &app.app_state.ui_state.dialog
+    {
+        let progress_state = ProgressDialogState {
+            text: format!("Creating branch '{}'...", branch_name),
+        };
+        app.app_state.ui_state.dialog = Some(Dialog::Progress(progress_state));
+        runner::exec_create_branch(app.git_service.clone(), app.sender.clone(), branch_name);
     }
     Ok(())
 }

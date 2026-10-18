@@ -5,8 +5,8 @@ use ratatui_textarea::TextArea;
 use crate::{
     message::Message,
     ui::model::{
-        BranchDeleteDialogState, BranchDialogState, CommandDialogState, CommitDialogState, Dialog,
-        FileScreenFocus, Mode, Screen, UiState,
+        BranchCreateDialogState, BranchDeleteDialogState, CommandDialogState, CommitDialogState,
+        Dialog, FileScreenFocus, Mode, Screen, UiState,
     },
 };
 
@@ -41,7 +41,9 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
             Dialog::Commit { state, textarea } => {
                 handle_commit_dialog_event(event, state, &textarea)
             }
-            Dialog::BranchCreate(state) => handle_branch_create_dialog_event(event, state),
+            Dialog::BranchCreate { state, textarea } => {
+                handle_branch_create_dialog_event(event, state, textarea)
+            }
             Dialog::BranchDelete(state) => handle_branch_delete_dialog_event(event, state),
             Dialog::Progress(_) => Message::None,
         }
@@ -101,7 +103,7 @@ fn handle_commit_dialog_event(
     match event.code {
         KeyCode::Char('s') => {
             if event.modifiers.contains(KeyModifiers::CONTROL) {
-                Message::Commit(textarea.lines().join("\n")) // Ctl + Enterでコミット実行
+                Message::Commit(textarea.lines().join("\n")) // Ctl + sでコミット実行
             } else {
                 Message::UpdateTextArea(*event)
             }
@@ -111,8 +113,21 @@ fn handle_commit_dialog_event(
 }
 
 /// Branch Create Dialogのキーバインドを定義
-fn handle_branch_create_dialog_event(_event: &KeyEvent, _state: &BranchDialogState) -> Message {
-    Message::None
+fn handle_branch_create_dialog_event(
+    event: &KeyEvent,
+    _state: &BranchCreateDialogState,
+    textarea: &TextArea,
+) -> Message {
+    match event.code {
+        KeyCode::Enter => {
+            if let Some(branch) = textarea.lines().get(0) {
+                Message::CreateBranch(branch.to_string())
+            } else {
+                Message::None
+            }
+        }
+        _ => Message::UpdateTextArea(*event),
+    }
 }
 
 /// Branch Delete Dialogのキーバインドを定義
@@ -165,6 +180,7 @@ fn handle_branch_screen_event(
             KeyCode::Enter => Message::BranchSelected,
             KeyCode::Char('s') => Message::Switch,
             KeyCode::Char('d') => Message::OpenBranchDeleteDialog,
+            KeyCode::Char('n') => Message::OpenBranchCreateDialog,
             _ => Message::None,
         },
         Mode::Detail => match key.code {

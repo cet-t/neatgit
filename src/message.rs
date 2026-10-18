@@ -131,6 +131,8 @@ pub enum Message {
     Switch,
     /// 選択中のブランチを削除する
     DeleteBranch,
+    /// ブランチ作成
+    CreateBranch(String),
     /// リポジトリの状態を再読み込みする
     Reload,
     /// リポジトリ読み込み完了
