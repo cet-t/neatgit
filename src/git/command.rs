@@ -232,6 +232,12 @@ pub fn cherry_pick(path: &Path, hash: &str) -> Result<Output> {
     git_output(path, &["cherry-pick", hash])
 }
 
+/// ブランチ作成
+pub fn create_branch(path: &Path, branch: &str) -> Result<Output> {
+    let args = &["checkout", "-b", branch];
+    git_output(path, args)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

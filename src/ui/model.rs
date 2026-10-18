@@ -190,8 +190,6 @@ pub struct CommandDialogState {}
 #[derive(Debug, Default)]
 pub struct CommitDialogState {}
 #[derive(Debug, Default)]
-pub struct BranchDialogState {}
-#[derive(Debug, Default)]
 pub struct ProgressDialogState {
     pub text: String,
 }
@@ -226,6 +224,9 @@ impl BranchDeleteDialogState {
         }
     }
 }
+
+#[derive(Debug)]
+pub struct BranchCreateDialogState {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperationLog {
@@ -266,9 +267,12 @@ pub enum Dialog {
         state: CommitDialogState,
         textarea: TextArea<'static>,
     },
-    BranchCreate(BranchDialogState),
     Progress(ProgressDialogState),
     BranchDelete(BranchDeleteDialogState),
+    BranchCreate {
+        state: BranchCreateDialogState,
+        textarea: TextArea<'static>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
