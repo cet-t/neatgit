@@ -57,4 +57,5 @@ pub fn render(frame: &mut Frame, app: &Application) {
     dialog::branch_delete::render(frame, app, frame.area());
     dialog::progress::render(frame, app, frame.area());
     dialog::branch_create::render(frame, app, frame.area());
+    dialog::branch_merge::render(frame, app, frame.area());
 }

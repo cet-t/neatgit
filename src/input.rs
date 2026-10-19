@@ -5,8 +5,8 @@ use ratatui_textarea::TextArea;
 use crate::{
     message::Message,
     ui::model::{
-        BranchCreateDialogState, BranchDeleteDialogState, CommandDialogState, CommitDialogState,
-        Dialog, FileScreenFocus, Mode, Screen, UiState,
+        BranchCreateDialogState, BranchDeleteDialogState, BranchMergeDialogState,
+        CommandDialogState, CommitDialogState, Dialog, FileScreenFocus, Mode, Screen, UiState,
     },
 };
 
@@ -46,6 +46,7 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
             }
             Dialog::BranchDelete(state) => handle_branch_delete_dialog_event(event, state),
             Dialog::Progress(_) => Message::None,
+            Dialog::BranchMerge(state) => handle_branch_merge_dialog_event(event, state),
         }
     } else {
         // グローバルキーバインド (q, 1~4, ?, :, F, L, P, S)
@@ -144,6 +145,16 @@ fn handle_branch_delete_dialog_event(
     }
 }
 
+/// Branch Merge Dialogのキーバインドを定義
+fn handle_branch_merge_dialog_event(event: &KeyEvent, state: &BranchMergeDialogState) -> Message {
+    match event.code {
+        KeyCode::Down | KeyCode::Char('j') => Message::SelectNext,
+        KeyCode::Up | KeyCode::Char('k') => Message::SelectPrev,
+        KeyCode::Enter => Message::Merge(state.branch_name.clone()),
+        _ => Message::None,
+    }
+}
+
 /// ログスクリーンイベントの操作
 fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreenState) -> Message {
     match state.mode {
@@ -181,6 +192,7 @@ fn handle_branch_screen_event(
             KeyCode::Char('s') => Message::Switch,
             KeyCode::Char('d') => Message::OpenBranchDeleteDialog,
             KeyCode::Char('n') => Message::OpenBranchCreateDialog,
+            KeyCode::Char('M') => Message::OpenMergeDialog,
             _ => Message::None,
         },
         Mode::Detail => match key.code {

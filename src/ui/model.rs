@@ -194,6 +194,22 @@ pub struct ProgressDialogState {
     pub text: String,
 }
 
+/// ブランチマージダイアログの状態
+#[derive(Debug, Default)]
+pub struct BranchMergeDialogState {
+    pub branch_name: String,
+    pub selected_option: ListSelection,
+}
+
+impl BranchMergeDialogState {
+    pub fn new(branch_name: &str) -> Self {
+        BranchMergeDialogState {
+            branch_name: branch_name.to_string(),
+            selected_option: ListSelection::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BranchDeleteOption {
     #[default]
@@ -273,6 +289,7 @@ pub enum Dialog {
         state: BranchCreateDialogState,
         textarea: TextArea<'static>,
     },
+    BranchMerge(BranchMergeDialogState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

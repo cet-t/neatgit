@@ -143,9 +143,25 @@ pub enum FileStatus {
 }
 
 // マージオプション
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MergeOption {
-    Ff,
-    Noff,
+    Default,
+    NoFf,
     Squash,
+}
+
+impl MergeOption {
+    pub const ALL: [Self; 3] = [Self::Default, Self::NoFf, Self::Squash];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Default => "Default",
+            Self::NoFf => "No fast-forward",
+            Self::Squash => "Squash",
+        }
+    }
+
+    pub fn from_index(index: usize) -> Option<Self> {
+        Self::ALL.get(index).copied()
+    }
 }
