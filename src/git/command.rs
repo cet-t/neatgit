@@ -220,8 +220,8 @@ pub fn delete_branch(path: &Path, branch: &str, force: bool) -> Result<Output> {
 /// ブランチのマージ
 pub fn marge_branch(path: &Path, branch: &str, option: MergeOption) -> Result<Output> {
     let args = match option {
-        MergeOption::Ff => &["merge", "--ff", branch],
-        MergeOption::Noff => &["merge", "--no-ff", branch],
+        MergeOption::Default => &["merge", "--ff", branch],
+        MergeOption::NoFf => &["merge", "--no-ff", branch],
         MergeOption::Squash => &["merge", "--squash", branch],
     };
     git_output(path, args)

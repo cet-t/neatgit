@@ -2,7 +2,10 @@
 
 use std::{sync::mpsc::Sender, thread};
 
-use crate::{git::service::GitService, message::Message};
+use crate::{
+    git::{model::MergeOption, service::GitService},
+    message::Message,
+};
 
 ///  GitRepositoryの更新処理
 pub fn exec_refresh_repository_state(git: GitService, sender: Sender<Message>) {
@@ -145,6 +148,21 @@ pub fn exec_create_branch(git: GitService, sender: Sender<Message>, branch: impl
     let branch = branch.into();
     let log_msg = format!("Created branch '{}'", &branch);
     thread::spawn(move || match git.create_branch(&branch) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+/// ブランチのマージ実行
+pub fn exec_merge_branch(
+    git: GitService,
+    sender: Sender<Message>,
+    branch: impl Into<String>,
+    option: MergeOption,
+) {
+    let branch = branch.into();
+    let log_msg = format!("Merged branch '{}'", &branch);
+    thread::spawn(move || match git.merge_branch(&branch, option) {
         Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
         Err(e) => sender.send(Message::GitFailed(e)),
     });

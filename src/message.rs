@@ -83,6 +83,8 @@ pub enum Message {
     ToggleBranchDeleteOption,
     /// ブランチ削除を実行（確定）する
     ConfirmDeleteBranch,
+    /// マージオプション選択ダイアログを開く
+    OpenMergeDialog,
     /// 現在のダイアログを閉じる
     CloseDialog,
     /// コマンド入力を受けつける
@@ -104,7 +106,7 @@ pub enum Message {
     /// `git push` を実行する
     Push,
     /// 選択中のブランチを現在のブランチへマージする
-    Merge,
+    Merge(String),
     /// ステージされた変更をコミットする（コミットメッセージ付き）
     Commit(String),
     /// ファイルをステージ（`git add`）する
