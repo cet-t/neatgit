@@ -67,7 +67,6 @@ impl GitService {
     }
 
     // Gitで使える機能は以下に追加する
-    // push
 
     /// pullコマンドを実行しGitの状態を返す
     pub fn pull(&self) -> Result<RepositoryState> {
@@ -140,6 +139,13 @@ impl GitService {
     /// ブランチのマージ
     pub fn merge_branch(&self, branch: &str, option: MergeOption) -> Result<ServiceResult> {
         let output = command::marge_branch(&self.root_path, branch, option)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// push
+    pub fn push(&self, remote: &str, branch: &str) -> Result<ServiceResult> {
+        let output = command::push_branch(&self.root_path, remote, branch)?;
         let repo_state = self.load_repository_state()?;
         Ok(ServiceResult { repo_state, output })
     }

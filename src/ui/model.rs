@@ -2,7 +2,10 @@ use std::path::{Path, PathBuf};
 
 use ratatui_textarea::TextArea;
 
-use crate::git::model::{Commit, CommitDetail, DiffFile, GitFile};
+use crate::{
+    git::model::{Commit, CommitDetail, DiffFile, GitFile},
+    message::Message,
+};
 
 // UIの状態を保持する構造体
 #[derive(Debug, Default)]
@@ -226,6 +229,12 @@ impl BranchDeleteOption {
     }
 }
 
+#[derive(Debug)]
+pub struct PushConfirmDialogState {
+    pub remote: String,
+    pub branch_name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BranchDeleteDialogState {
     pub branch_name: String,
@@ -290,6 +299,8 @@ pub enum Dialog {
         textarea: TextArea<'static>,
     },
     BranchMerge(BranchMergeDialogState),
+    Confirm(ConfirmDialogState),
+    PushConfirm(PushConfirmDialogState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -297,6 +308,13 @@ pub enum OperationLogKind {
     Normal,
     Error,
     Alert,
+}
+
+/// 確認ダイアログのステート
+#[derive(Debug)]
+pub struct ConfirmDialogState {
+    pub message: String,
+    pub on_confirm: Message,
 }
 
 /// StatBar表示用の行モデル

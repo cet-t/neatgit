@@ -6,7 +6,8 @@ use crate::{
     message::Message,
     ui::model::{
         BranchCreateDialogState, BranchDeleteDialogState, BranchMergeDialogState,
-        CommandDialogState, CommitDialogState, Dialog, FileScreenFocus, Mode, Screen, UiState,
+        CommandDialogState, CommitDialogState, Dialog, FileScreenFocus, Mode,
+        PushConfirmDialogState, Screen, UiState,
     },
 };
 
@@ -47,6 +48,8 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
             Dialog::BranchDelete(state) => handle_branch_delete_dialog_event(event, state),
             Dialog::Progress(_) => Message::None,
             Dialog::BranchMerge(state) => handle_branch_merge_dialog_event(event, state),
+            Dialog::Confirm(_) => handle_confirm_dialog_event(event),
+            Dialog::PushConfirm(state) => handle_push_confirm_dialog_event(event, state),
         }
     } else {
         // グローバルキーバインド (q, 1~4, ?, :, F, L, P, S)
@@ -70,7 +73,6 @@ fn handle_global_evnet(event: &KeyEvent) -> Option<Message> {
         KeyCode::Char('q') => Some(Message::Quit),
         KeyCode::Char('F') => Some(Message::Fetch),
         KeyCode::Char(':') => Some(Message::OpenCommandPalette),
-        KeyCode::Char('P') => Some(Message::Push),
         KeyCode::Char('L') => Some(Message::Pull),
         KeyCode::Char('S') => Some(Message::StashSave),
         KeyCode::Char('?') => Some(Message::OpenCommandPalette), // ヘルプ/コマンドパレット
@@ -155,6 +157,22 @@ fn handle_branch_merge_dialog_event(event: &KeyEvent, state: &BranchMergeDialogS
     }
 }
 
+/// プッシュ確認ダイアログのキーバインドを定義
+fn handle_push_confirm_dialog_event(event: &KeyEvent, _state: &PushConfirmDialogState) -> Message {
+    match event.code {
+        KeyCode::Enter => Message::Push,
+        _ => Message::None,
+    }
+}
+
+/// 確認ダイアログのキーバインドを定義
+fn handle_confirm_dialog_event(event: &KeyEvent) -> Message {
+    match event.code {
+        KeyCode::Enter => Message::ConfrimDialogAccepted,
+        _ => Message::None,
+    }
+}
+
 /// ログスクリーンイベントの操作
 fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreenState) -> Message {
     match state.mode {
@@ -193,6 +211,7 @@ fn handle_branch_screen_event(
             KeyCode::Char('d') => Message::OpenBranchDeleteDialog,
             KeyCode::Char('n') => Message::OpenBranchCreateDialog,
             KeyCode::Char('M') => Message::OpenMergeDialog,
+            KeyCode::Char('P') => Message::PreparePush,
             _ => Message::None,
         },
         Mode::Detail => match key.code {
