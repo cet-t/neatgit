@@ -83,6 +83,14 @@ pub enum Message {
     ToggleBranchDeleteOption,
     /// ブランチ削除を実行（確定）する
     ConfirmDeleteBranch,
+    /// マージオプション選択ダイアログを開く
+    OpenMergeDialog,
+    /// プッシュ時のリモート選択ダイアログを開く
+    OpenSelectRemoteDialog,
+    /// プッシュ時の確認ダイアログを開く
+    OpenPushConfirmDialog,
+    /// 汎用の確認ダイアログを開く
+    OpenConfirmDialog,
     /// 現在のダイアログを閉じる
     CloseDialog,
     /// コマンド入力を受けつける
@@ -93,6 +101,8 @@ pub enum Message {
     InputCommitComment(String),
     /// テキストエリアの更新
     UpdateTextArea(KeyEvent),
+    /// 確認画面にて受理された
+    ConfrimDialogAccepted,
 
     // ──────────────────────────────
     // Git 操作
@@ -103,8 +113,10 @@ pub enum Message {
     Pull,
     /// `git push` を実行する
     Push,
+    /// プッシュの準備
+    PreparePush,
     /// 選択中のブランチを現在のブランチへマージする
-    Merge,
+    Merge(String),
     /// ステージされた変更をコミットする（コミットメッセージ付き）
     Commit(String),
     /// ファイルをステージ（`git add`）する
@@ -131,6 +143,8 @@ pub enum Message {
     Switch,
     /// 選択中のブランチを削除する
     DeleteBranch,
+    /// ブランチ作成
+    CreateBranch(String),
     /// リポジトリの状態を再読み込みする
     Reload,
     /// リポジトリ読み込み完了
@@ -139,4 +153,12 @@ pub enum Message {
     GitFinished(ServiceResult, String),
     /// Git処理の失敗
     GitFailed(Error),
+}
+
+/// 確認の必要なオペレーション
+pub enum Operation {
+    Push,
+    Pull,
+    StashPop,
+    StashApply,
 }

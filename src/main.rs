@@ -47,7 +47,7 @@ fn run_app(terminal: &mut DefaultTerminal, mut app: Application) -> Result<()> {
         let _ = terminal.draw(|frame| ui::render(frame, &app));
         let message = match app.receiver.recv()? {
             // TerminalEventはメッセージに変換
-            Message::TerminalEvent(e) => event_to_message(&e, &app.app_state.ui_state),
+            Message::TerminalEvent(e) => event_to_message(&e, &mut app.app_state.ui_state),
             msg => msg,
         };
         let _ = update(message, &mut app)?;

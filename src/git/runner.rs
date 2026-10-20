@@ -2,7 +2,10 @@
 
 use std::{sync::mpsc::Sender, thread};
 
-use crate::{git::service::GitService, message::Message};
+use crate::{
+    git::{model::MergeOption, service::GitService},
+    message::Message,
+};
 
 ///  GitRepositoryの更新処理
 pub fn exec_refresh_repository_state(git: GitService, sender: Sender<Message>) {
@@ -135,6 +138,47 @@ pub fn exec_delete_branch(
     let branch = branch.into();
     let log_msg = format!("Deleted branch '{}'", &branch);
     thread::spawn(move || match git.delete_branch(&branch, force) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+/// ブランチ作成実行
+pub fn exec_create_branch(git: GitService, sender: Sender<Message>, branch: impl Into<String>) {
+    let branch = branch.into();
+    let log_msg = format!("Created branch '{}'", &branch);
+    thread::spawn(move || match git.create_branch(&branch) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+/// ブランチのマージ実行
+pub fn exec_merge_branch(
+    git: GitService,
+    sender: Sender<Message>,
+    branch: impl Into<String>,
+    option: MergeOption,
+) {
+    let branch = branch.into();
+    let log_msg = format!("Merged branch '{}'", &branch);
+    thread::spawn(move || match git.merge_branch(&branch, option) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+/// リモートへのプッシュを実行
+pub fn exec_push(
+    git: GitService,
+    sender: Sender<Message>,
+    remote: impl Into<String>,
+    branch_name: impl Into<String>,
+) {
+    let remote = remote.into();
+    let branch = branch_name.into();
+    let log_msg = format!("Pushed changed to '{}'", &remote);
+    thread::spawn(move || match git.push(&remote, &branch) {
         Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
         Err(e) => sender.send(Message::GitFailed(e)),
     });

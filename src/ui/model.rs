@@ -2,7 +2,10 @@ use std::path::{Path, PathBuf};
 
 use ratatui_textarea::TextArea;
 
-use crate::git::model::{Commit, CommitDetail, DiffFile, GitFile};
+use crate::{
+    git::model::{Commit, CommitDetail, DiffFile, GitFile},
+    message::Message,
+};
 
 // UIの状態を保持する構造体
 #[derive(Debug, Default)]
@@ -190,10 +193,24 @@ pub struct CommandDialogState {}
 #[derive(Debug, Default)]
 pub struct CommitDialogState {}
 #[derive(Debug, Default)]
-pub struct BranchDialogState {}
-#[derive(Debug, Default)]
 pub struct ProgressDialogState {
     pub text: String,
+}
+
+/// ブランチマージダイアログの状態
+#[derive(Debug, Default)]
+pub struct BranchMergeDialogState {
+    pub branch_name: String,
+    pub selected_option: ListSelection,
+}
+
+impl BranchMergeDialogState {
+    pub fn new(branch_name: &str) -> Self {
+        BranchMergeDialogState {
+            branch_name: branch_name.to_string(),
+            selected_option: ListSelection::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -212,6 +229,12 @@ impl BranchDeleteOption {
     }
 }
 
+#[derive(Debug)]
+pub struct PushConfirmDialogState {
+    pub remote: String,
+    pub branch_name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BranchDeleteDialogState {
     pub branch_name: String,
@@ -226,6 +249,9 @@ impl BranchDeleteDialogState {
         }
     }
 }
+
+#[derive(Debug)]
+pub struct BranchCreateDialogState {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperationLog {
@@ -266,9 +292,15 @@ pub enum Dialog {
         state: CommitDialogState,
         textarea: TextArea<'static>,
     },
-    BranchCreate(BranchDialogState),
     Progress(ProgressDialogState),
     BranchDelete(BranchDeleteDialogState),
+    BranchCreate {
+        state: BranchCreateDialogState,
+        textarea: TextArea<'static>,
+    },
+    BranchMerge(BranchMergeDialogState),
+    Confirm(ConfirmDialogState),
+    PushConfirm(PushConfirmDialogState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -276,6 +308,13 @@ pub enum OperationLogKind {
     Normal,
     Error,
     Alert,
+}
+
+/// 確認ダイアログのステート
+#[derive(Debug)]
+pub struct ConfirmDialogState {
+    pub message: String,
+    pub on_confirm: Message,
 }
 
 /// StatBar表示用の行モデル

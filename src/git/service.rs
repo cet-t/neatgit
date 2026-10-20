@@ -5,7 +5,7 @@ use color_eyre::eyre::{Ok, Result};
 
 use crate::git::{
     command,
-    model::{Commit, CommitDetail, DiffFile, RepositoryState},
+    model::{Commit, CommitDetail, DiffFile, MergeOption, RepositoryState},
     parser::{parse_branch, parse_diff, parse_file, parse_log, parse_patch, parse_stash},
 };
 
@@ -67,7 +67,6 @@ impl GitService {
     }
 
     // Gitで使える機能は以下に追加する
-    // push
 
     /// pullコマンドを実行しGitの状態を返す
     pub fn pull(&self) -> Result<RepositoryState> {
@@ -126,6 +125,27 @@ impl GitService {
     /// ブランチの削除
     pub fn delete_branch(&self, branch: &str, force: bool) -> Result<ServiceResult> {
         let output = command::delete_branch(&self.root_path, branch, force)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// ブランチの作成
+    pub fn create_branch(&self, branch: &str) -> Result<ServiceResult> {
+        let output = command::create_branch(&self.root_path, branch)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// ブランチのマージ
+    pub fn merge_branch(&self, branch: &str, option: MergeOption) -> Result<ServiceResult> {
+        let output = command::marge_branch(&self.root_path, branch, option)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// push
+    pub fn push(&self, remote: &str, branch: &str) -> Result<ServiceResult> {
+        let output = command::push_branch(&self.root_path, remote, branch)?;
         let repo_state = self.load_repository_state()?;
         Ok(ServiceResult { repo_state, output })
     }

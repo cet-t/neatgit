@@ -17,7 +17,7 @@ use ratatui_textarea::TextArea;
 use crate::{
     app::Application,
     git::{
-        model::{Commit, CommitDetail, DiffFile, FileStatus, RepositoryState},
+        model::{Commit, CommitDetail, DiffFile, FileStatus, MergeOption, RepositoryState},
         patch::create_hunk_patch,
         runner,
         service::ServiceResult,
@@ -26,9 +26,10 @@ use crate::{
     ui::{
         common::calc_commit_detail_row,
         model::{
-            BranchDeleteDialogState, BranchDeleteOption, BranchDialogState, CommandDialogState,
-            CommitDialogState, Dialog, DiffFileView, FileScreenFocus, HunkMeta, Mode,
-            OperationLogKind, PendingHunkFocus, ProgressDialogState, Screen,
+            BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
+            BranchMergeDialogState, CommandDialogState, CommitDialogState, Dialog, DiffFileView,
+            FileScreenFocus, HunkMeta, Mode, OperationLogKind, PendingHunkFocus,
+            ProgressDialogState, PushConfirmDialogState, Screen,
         },
     },
 };
@@ -47,8 +48,11 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::OpenBranchCreateDialog => open_branch_create_dialog(app),
         Message::OpenBranchDeleteDialog => open_branch_delete_dialog(app),
         Message::ToggleBranchDeleteOption => toggle_branch_delete_option(app),
+        Message::CreateBranch(branch_name) => create_branch(app, &branch_name),
         Message::ConfirmDeleteBranch => confirm_delete_branch(app),
         Message::OpenCommitDialog => open_commit_dialog(app),
+        Message::OpenMergeDialog => open_merge_dialog(app),
+        Message::OpenPushConfirmDialog => open_push_confirm_dialog(app),
         Message::SelectNext => select_next(app),
         Message::SelectPrev => select_prev(app),
         Message::CommitSelected => select_commit(app),
@@ -66,7 +70,11 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::CommitLogFetched(commits) => set_commits(app, commits),
         Message::BranchSelected => select_branch(app),
         Message::Switch => switch_branch(app),
+        Message::Merge(branch_name) => confirm_merge_branch(app, &branch_name),
         Message::RepositoryFetched(state) => fetch_repository_state(state, app),
+        Message::ConfrimDialogAccepted => handle_confirm_dialog_accepted(app),
+        Message::Push => push(app),
+        Message::PreparePush => prepare_push(app),
         _ => Ok(()),
     }
 }
@@ -322,8 +330,9 @@ fn open_command_palette(app: &mut Application) -> Result<()> {
 
 /// Branch作成ダイアログを開く
 fn open_branch_create_dialog(app: &mut Application) -> Result<()> {
-    let state = BranchDialogState {};
-    app.app_state.ui_state.dialog = Some(Dialog::BranchCreate(state));
+    let state = BranchCreateDialogState {};
+    let textarea = TextArea::default();
+    app.app_state.ui_state.dialog = Some(Dialog::BranchCreate { state, textarea });
     Ok(())
 }
 
@@ -343,174 +352,192 @@ fn open_commit_dialog(app: &mut Application) -> Result<()> {
 
 /// 選択カーソルを次へ
 fn select_next(app: &mut Application) -> Result<()> {
-    match &app.app_state.ui_state.current_screen {
-        Screen::Log => match app.app_state.ui_state.log_screen_state.mode {
-            Mode::List => {
-                let item_count = app.app_state.repo_state.commits.len();
-                app.app_state
-                    .ui_state
-                    .log_screen_state
-                    .selection
-                    .select_next(item_count);
+    if let Some(dialog) = app.app_state.ui_state.dialog.as_mut() {
+        match dialog {
+            Dialog::BranchMerge(state) => {
+                state.selected_option.select_next(3);
             }
-            Mode::Detail => {
-                let item_count = app.app_state.ui_state.log_screen_state.detail_len;
-                app.app_state
-                    .ui_state
-                    .log_screen_state
-                    .detail_scroll
-                    .select_next(item_count);
-            }
-        },
-        Screen::File => match app.app_state.ui_state.file_screen_state.focus {
-            FileScreenFocus::Files => {
-                let cnt = app.app_state.repo_state.files.len();
-                app.app_state
-                    .ui_state
-                    .file_screen_state
-                    .file_select
-                    .select_next(cnt);
-            }
-            FileScreenFocus::StagedHunks => {
-                let file_index = app
-                    .app_state
-                    .ui_state
-                    .file_screen_state
-                    .file_select
-                    .selected_index;
-                let file = app
-                    .app_state
-                    .repo_state
-                    .files
-                    .get(file_index)
-                    .ok_or_eyre("failed get selected file")?;
-                let select_view = app
-                    .app_state
-                    .ui_state
-                    .file_screen_state
-                    .staged_view
-                    .iter()
-                    .find(|f| f.matches_path(&file.path))
-                    .ok_or_eyre("faild search staged file by file path")?;
-                let cnt = select_view
-                    .file
-                    .hunks
-                    .iter()
-                    .map(|hunk| hunk.lines.len() + 1)
-                    .sum::<usize>();
-                app.app_state
-                    .ui_state
-                    .file_screen_state
-                    .staged_cursor
-                    .select_next(cnt);
-            }
-            FileScreenFocus::UnstagedHunks => {
-                let file_index = app
-                    .app_state
-                    .ui_state
-                    .file_screen_state
-                    .file_select
-                    .selected_index;
-                let file = app
-                    .app_state
-                    .repo_state
-                    .files
-                    .get(file_index)
-                    .ok_or_eyre("failed get selected file")?;
-                let select_view = app
-                    .app_state
-                    .ui_state
-                    .file_screen_state
-                    .unstaged_view
-                    .iter()
-                    .find(|f| f.matches_path(&file.path))
-                    .ok_or_eyre("faild search unstaged file by file path")?;
-                let cnt = select_view
-                    .file
-                    .hunks
-                    .iter()
-                    .map(|hunk| hunk.lines.len() + 1)
-                    .sum::<usize>();
-                app.app_state
-                    .ui_state
-                    .file_screen_state
-                    .unstaged_cursor
-                    .select_next(cnt);
-            }
-        },
-        Screen::Branch => {
-            let state = &mut app.app_state.ui_state.branch_screen_state;
-            match state.mode {
+            _ => {}
+        };
+    } else {
+        match &app.app_state.ui_state.current_screen {
+            Screen::Log => match app.app_state.ui_state.log_screen_state.mode {
                 Mode::List => {
-                    let count = app.app_state.repo_state.branches.len();
-                    state.selection.select_next(count);
+                    let item_count = app.app_state.repo_state.commits.len();
+                    app.app_state
+                        .ui_state
+                        .log_screen_state
+                        .selection
+                        .select_next(item_count);
                 }
                 Mode::Detail => {
-                    let count = state.commits.as_deref().unwrap_or_default().len();
-                    state.detail_selection.select_next(count);
+                    let item_count = app.app_state.ui_state.log_screen_state.detail_len;
+                    app.app_state
+                        .ui_state
+                        .log_screen_state
+                        .detail_scroll
+                        .select_next(item_count);
                 }
-            };
-        }
-        Screen::Stash => {}
-    };
+            },
+            Screen::File => match app.app_state.ui_state.file_screen_state.focus {
+                FileScreenFocus::Files => {
+                    let cnt = app.app_state.repo_state.files.len();
+                    app.app_state
+                        .ui_state
+                        .file_screen_state
+                        .file_select
+                        .select_next(cnt);
+                }
+                FileScreenFocus::StagedHunks => {
+                    let file_index = app
+                        .app_state
+                        .ui_state
+                        .file_screen_state
+                        .file_select
+                        .selected_index;
+                    let file = app
+                        .app_state
+                        .repo_state
+                        .files
+                        .get(file_index)
+                        .ok_or_eyre("failed get selected file")?;
+                    let select_view = app
+                        .app_state
+                        .ui_state
+                        .file_screen_state
+                        .staged_view
+                        .iter()
+                        .find(|f| f.matches_path(&file.path))
+                        .ok_or_eyre("faild search staged file by file path")?;
+                    let cnt = select_view
+                        .file
+                        .hunks
+                        .iter()
+                        .map(|hunk| hunk.lines.len() + 1)
+                        .sum::<usize>();
+                    app.app_state
+                        .ui_state
+                        .file_screen_state
+                        .staged_cursor
+                        .select_next(cnt);
+                }
+                FileScreenFocus::UnstagedHunks => {
+                    let file_index = app
+                        .app_state
+                        .ui_state
+                        .file_screen_state
+                        .file_select
+                        .selected_index;
+                    let file = app
+                        .app_state
+                        .repo_state
+                        .files
+                        .get(file_index)
+                        .ok_or_eyre("failed get selected file")?;
+                    let select_view = app
+                        .app_state
+                        .ui_state
+                        .file_screen_state
+                        .unstaged_view
+                        .iter()
+                        .find(|f| f.matches_path(&file.path))
+                        .ok_or_eyre("faild search unstaged file by file path")?;
+                    let cnt = select_view
+                        .file
+                        .hunks
+                        .iter()
+                        .map(|hunk| hunk.lines.len() + 1)
+                        .sum::<usize>();
+                    app.app_state
+                        .ui_state
+                        .file_screen_state
+                        .unstaged_cursor
+                        .select_next(cnt);
+                }
+            },
+            Screen::Branch => {
+                let state = &mut app.app_state.ui_state.branch_screen_state;
+                match state.mode {
+                    Mode::List => {
+                        let count = app.app_state.repo_state.branches.len();
+                        state.selection.select_next(count);
+                    }
+                    Mode::Detail => {
+                        let count = state.commits.as_deref().unwrap_or_default().len();
+                        state.detail_selection.select_next(count);
+                    }
+                };
+            }
+            Screen::Stash => {}
+        };
+    }
     Ok(())
 }
 
 /// 選択カーソルを前へ
 fn select_prev(app: &mut Application) -> Result<()> {
-    match &app.app_state.ui_state.current_screen {
-        Screen::Log => match app.app_state.ui_state.log_screen_state.mode {
-            Mode::List => {
-                app.app_state
-                    .ui_state
-                    .log_screen_state
-                    .selection
-                    .select_prev();
+    if let Some(dialog) = app.app_state.ui_state.dialog.as_mut() {
+        match dialog {
+            Dialog::BranchMerge(state) => {
+                state.selected_option.select_prev();
             }
-            Mode::Detail => {
-                app.app_state
-                    .ui_state
-                    .log_screen_state
-                    .detail_scroll
-                    .select_prev();
-            }
-        },
-        Screen::File => match app.app_state.ui_state.file_screen_state.focus {
-            FileScreenFocus::Files => {
-                app.app_state
-                    .ui_state
-                    .file_screen_state
-                    .file_select
-                    .select_prev();
-            }
-            FileScreenFocus::StagedHunks => {
-                app.app_state
-                    .ui_state
-                    .file_screen_state
-                    .staged_cursor
-                    .select_prev();
-            }
-            FileScreenFocus::UnstagedHunks => {
-                app.app_state
-                    .ui_state
-                    .file_screen_state
-                    .unstaged_cursor
-                    .select_prev();
-            }
-        },
-        Screen::Branch => {
-            let state = &mut app.app_state.ui_state.branch_screen_state;
-            match state.mode {
+            _ => {}
+        };
+    } else {
+        match &app.app_state.ui_state.current_screen {
+            Screen::Log => match app.app_state.ui_state.log_screen_state.mode {
                 Mode::List => {
-                    state.selection.select_prev();
+                    app.app_state
+                        .ui_state
+                        .log_screen_state
+                        .selection
+                        .select_prev();
                 }
                 Mode::Detail => {
-                    state.detail_selection.select_prev();
+                    app.app_state
+                        .ui_state
+                        .log_screen_state
+                        .detail_scroll
+                        .select_prev();
                 }
-            };
-        }
-        Screen::Stash => {}
-    };
+            },
+            Screen::File => match app.app_state.ui_state.file_screen_state.focus {
+                FileScreenFocus::Files => {
+                    app.app_state
+                        .ui_state
+                        .file_screen_state
+                        .file_select
+                        .select_prev();
+                }
+                FileScreenFocus::StagedHunks => {
+                    app.app_state
+                        .ui_state
+                        .file_screen_state
+                        .staged_cursor
+                        .select_prev();
+                }
+                FileScreenFocus::UnstagedHunks => {
+                    app.app_state
+                        .ui_state
+                        .file_screen_state
+                        .unstaged_cursor
+                        .select_prev();
+                }
+            },
+            Screen::Branch => {
+                let state = &mut app.app_state.ui_state.branch_screen_state;
+                match state.mode {
+                    Mode::List => {
+                        state.selection.select_prev();
+                    }
+                    Mode::Detail => {
+                        state.detail_selection.select_prev();
+                    }
+                };
+            }
+            Screen::Stash => {}
+        };
+    }
     Ok(())
 }
 
@@ -802,7 +829,15 @@ fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
 }
 
 fn update_textarea(app: &mut Application, key: KeyEvent) -> Result<()> {
+    // コミット作成ダイアログ
     if let Some(Dialog::Commit { state: _, textarea }) = app.app_state.ui_state.dialog.as_mut() {
+        textarea.input(key);
+    }
+
+    // ブランチ作成ダイアログ
+    if let Some(Dialog::BranchCreate { state: _, textarea }) =
+        app.app_state.ui_state.dialog.as_mut()
+    {
         textarea.input(key);
     }
     Ok(())
@@ -897,6 +932,133 @@ fn confirm_delete_branch(app: &mut Application) -> Result<()> {
             branch_name,
             force,
         );
+    }
+    Ok(())
+}
+
+/// ブランチ作成
+fn create_branch(app: &mut Application, branch_name: &str) -> Result<()> {
+    if let Some(Dialog::BranchCreate {
+        state: _,
+        textarea: _,
+    }) = &app.app_state.ui_state.dialog
+    {
+        let progress_state = ProgressDialogState {
+            text: format!("Creating branch '{}'...", branch_name),
+        };
+        app.app_state.ui_state.dialog = Some(Dialog::Progress(progress_state));
+        runner::exec_create_branch(app.git_service.clone(), app.sender.clone(), branch_name);
+    }
+    Ok(())
+}
+
+fn open_merge_dialog(app: &mut Application) -> Result<()> {
+    // 現在ヘッドのブランチの場合はアラートを出す -> ダイアログは開かない
+    let branches = &app.app_state.repo_state.branches;
+    let index = app
+        .app_state
+        .ui_state
+        .branch_screen_state
+        .selection
+        .selected_index;
+    if let Some(branch) = branches.get(index) {
+        if branch.is_head {
+            app.app_state.ui_state.add_log(
+                format!("Cannot delete the current branch '{}'", branch.name),
+                OperationLogKind::Alert,
+            );
+            return Ok(());
+        }
+        let state = BranchMergeDialogState::new(&branch.name);
+        app.app_state.ui_state.dialog = Some(Dialog::BranchMerge(state));
+    }
+    Ok(())
+}
+
+fn confirm_merge_branch(app: &mut Application, branch_name: &str) -> Result<()> {
+    // 選択オプションの特定
+    if let Some(Dialog::BranchMerge(state)) = &app.app_state.ui_state.dialog {
+        let index = state.selected_option.selected_index;
+        let option = MergeOption::from_index(index).ok_or_eyre("failed to get merge option!")?;
+        let progress_state = ProgressDialogState {
+            text: format!("Merging branch '{}'...", branch_name),
+        };
+        app.app_state.ui_state.dialog = Some(Dialog::Progress(progress_state));
+        runner::exec_merge_branch(
+            app.git_service.clone(),
+            app.sender.clone(),
+            branch_name,
+            option,
+        );
+    }
+    Ok(())
+}
+
+/// Push前の準備作業
+/// リモートの保有数によって処理を変更
+fn prepare_push(app: &mut Application) -> Result<()> {
+    let remotes = &app.app_state.repo_state.remotes;
+    if remotes.len() > 1 {
+        // リモートが二つ以上ある場合は選択ダイアログを開く
+        update(Message::OpenSelectRemoteDialog, app)?;
+    } else if remotes.len() == 1 {
+        // リモートが一つのみである場合は確認ダイアログを開く
+        update(Message::OpenPushConfirmDialog, app)?;
+    } else {
+        app.app_state
+            .ui_state
+            .add_log("No remotes configured.", OperationLogKind::Error);
+    }
+    Ok(())
+}
+
+/// プッシュ前の確認ダイアログを表示
+fn open_push_confirm_dialog(app: &mut Application) -> Result<()> {
+    let remote = app
+        .app_state
+        .repo_state
+        .remotes
+        .get(0)
+        .ok_or_eyre("failed get remote")?;
+    // 選択しているブランチ
+    let index = app
+        .app_state
+        .ui_state
+        .branch_screen_state
+        .selection
+        .selected_index;
+    let branches = &app.app_state.repo_state.branches;
+    let branch = branches
+        .get(index)
+        .ok_or_eyre("failed get target branch.")?;
+    let state = PushConfirmDialogState {
+        remote: remote.to_string(),
+        branch_name: branch.name.to_string(),
+    };
+    app.app_state.ui_state.dialog = Some(Dialog::PushConfirm(state));
+    Ok(())
+}
+
+/// 確認ダイアログで確認した後のPushアクション
+fn push(app: &mut Application) -> Result<()> {
+    if let Some(Dialog::PushConfirm(state)) = &app.app_state.ui_state.dialog {
+        runner::exec_push(
+            app.git_service.clone(),
+            app.sender.clone(),
+            &state.remote,
+            &state.branch_name,
+        );
+        app.app_state.ui_state.dialog = None;
+    }
+    Ok(())
+}
+
+/// 確認ダイアログでの確認後のアクション
+fn handle_confirm_dialog_accepted(app: &mut Application) -> Result<()> {
+    if let Some(Dialog::Confirm(state)) = app.app_state.ui_state.dialog.as_mut() {
+        let message = std::mem::replace(&mut state.on_confirm, Message::None);
+        app.app_state.ui_state.dialog = None;
+        update(message, app)?; // update関数を再帰呼び出し
     }
     Ok(())
 }

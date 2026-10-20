@@ -5,8 +5,9 @@ use ratatui_textarea::TextArea;
 use crate::{
     message::Message,
     ui::model::{
-        BranchDeleteDialogState, BranchDialogState, CommandDialogState, CommitDialogState, Dialog,
-        FileScreenFocus, Mode, Screen, UiState,
+        BranchCreateDialogState, BranchDeleteDialogState, BranchMergeDialogState,
+        CommandDialogState, CommitDialogState, Dialog, FileScreenFocus, Mode,
+        PushConfirmDialogState, Screen, UiState,
     },
 };
 
@@ -41,9 +42,14 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
             Dialog::Commit { state, textarea } => {
                 handle_commit_dialog_event(event, state, &textarea)
             }
-            Dialog::BranchCreate(state) => handle_branch_create_dialog_event(event, state),
+            Dialog::BranchCreate { state, textarea } => {
+                handle_branch_create_dialog_event(event, state, textarea)
+            }
             Dialog::BranchDelete(state) => handle_branch_delete_dialog_event(event, state),
             Dialog::Progress(_) => Message::None,
+            Dialog::BranchMerge(state) => handle_branch_merge_dialog_event(event, state),
+            Dialog::Confirm(_) => handle_confirm_dialog_event(event),
+            Dialog::PushConfirm(state) => handle_push_confirm_dialog_event(event, state),
         }
     } else {
         // グローバルキーバインド (q, 1~4, ?, :, F, L, P, S)
@@ -67,7 +73,6 @@ fn handle_global_evnet(event: &KeyEvent) -> Option<Message> {
         KeyCode::Char('q') => Some(Message::Quit),
         KeyCode::Char('F') => Some(Message::Fetch),
         KeyCode::Char(':') => Some(Message::OpenCommandPalette),
-        KeyCode::Char('P') => Some(Message::Push),
         KeyCode::Char('L') => Some(Message::Pull),
         KeyCode::Char('S') => Some(Message::StashSave),
         KeyCode::Char('?') => Some(Message::OpenCommandPalette), // ヘルプ/コマンドパレット
@@ -101,7 +106,7 @@ fn handle_commit_dialog_event(
     match event.code {
         KeyCode::Char('s') => {
             if event.modifiers.contains(KeyModifiers::CONTROL) {
-                Message::Commit(textarea.lines().join("\n")) // Ctl + Enterでコミット実行
+                Message::Commit(textarea.lines().join("\n")) // Ctl + sでコミット実行
             } else {
                 Message::UpdateTextArea(*event)
             }
@@ -111,8 +116,21 @@ fn handle_commit_dialog_event(
 }
 
 /// Branch Create Dialogのキーバインドを定義
-fn handle_branch_create_dialog_event(_event: &KeyEvent, _state: &BranchDialogState) -> Message {
-    Message::None
+fn handle_branch_create_dialog_event(
+    event: &KeyEvent,
+    _state: &BranchCreateDialogState,
+    textarea: &TextArea,
+) -> Message {
+    match event.code {
+        KeyCode::Enter => {
+            if let Some(branch) = textarea.lines().get(0) {
+                Message::CreateBranch(branch.to_string())
+            } else {
+                Message::None
+            }
+        }
+        _ => Message::UpdateTextArea(*event),
+    }
 }
 
 /// Branch Delete Dialogのキーバインドを定義
@@ -125,6 +143,32 @@ fn handle_branch_delete_dialog_event(
             Message::ToggleBranchDeleteOption
         }
         KeyCode::Enter => Message::ConfirmDeleteBranch,
+        _ => Message::None,
+    }
+}
+
+/// Branch Merge Dialogのキーバインドを定義
+fn handle_branch_merge_dialog_event(event: &KeyEvent, state: &BranchMergeDialogState) -> Message {
+    match event.code {
+        KeyCode::Down | KeyCode::Char('j') => Message::SelectNext,
+        KeyCode::Up | KeyCode::Char('k') => Message::SelectPrev,
+        KeyCode::Enter => Message::Merge(state.branch_name.clone()),
+        _ => Message::None,
+    }
+}
+
+/// プッシュ確認ダイアログのキーバインドを定義
+fn handle_push_confirm_dialog_event(event: &KeyEvent, _state: &PushConfirmDialogState) -> Message {
+    match event.code {
+        KeyCode::Enter => Message::Push,
+        _ => Message::None,
+    }
+}
+
+/// 確認ダイアログのキーバインドを定義
+fn handle_confirm_dialog_event(event: &KeyEvent) -> Message {
+    match event.code {
+        KeyCode::Enter => Message::ConfrimDialogAccepted,
         _ => Message::None,
     }
 }
@@ -165,6 +209,9 @@ fn handle_branch_screen_event(
             KeyCode::Enter => Message::BranchSelected,
             KeyCode::Char('s') => Message::Switch,
             KeyCode::Char('d') => Message::OpenBranchDeleteDialog,
+            KeyCode::Char('n') => Message::OpenBranchCreateDialog,
+            KeyCode::Char('M') => Message::OpenMergeDialog,
+            KeyCode::Char('P') => Message::PreparePush,
             _ => Message::None,
         },
         Mode::Detail => match key.code {
