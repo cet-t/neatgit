@@ -29,7 +29,7 @@ use crate::{
             BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
             BranchMergeDialogState, CommandDialogState, CommitDialogState, Dialog, DiffFileView,
             FileScreenFocus, HunkMeta, Mode, OperationLogKind, PendingHunkFocus,
-            ProgressDialogState, Screen,
+            ProgressDialogState, PushConfirmDialogState, Screen,
         },
     },
 };
@@ -52,6 +52,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::ConfirmDeleteBranch => confirm_delete_branch(app),
         Message::OpenCommitDialog => open_commit_dialog(app),
         Message::OpenMergeDialog => open_merge_dialog(app),
+        Message::OpenPushConfirmDialog => open_push_confirm_dialog(app),
         Message::SelectNext => select_next(app),
         Message::SelectPrev => select_prev(app),
         Message::CommitSelected => select_commit(app),
@@ -71,6 +72,9 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::Switch => switch_branch(app),
         Message::Merge(branch_name) => confirm_merge_branch(app, &branch_name),
         Message::RepositoryFetched(state) => fetch_repository_state(state, app),
+        Message::ConfrimDialogAccepted => handle_confirm_dialog_accepted(app),
+        Message::Push => push(app),
+        Message::PreparePush => prepare_push(app),
         _ => Ok(()),
     }
 }
@@ -986,6 +990,75 @@ fn confirm_merge_branch(app: &mut Application, branch_name: &str) -> Result<()> 
             branch_name,
             option,
         );
+    }
+    Ok(())
+}
+
+/// Push前の準備作業
+/// リモートの保有数によって処理を変更
+fn prepare_push(app: &mut Application) -> Result<()> {
+    let remotes = &app.app_state.repo_state.remotes;
+    if remotes.len() > 1 {
+        // リモートが二つ以上ある場合は選択ダイアログを開く
+        update(Message::OpenSelectRemoteDialog, app)?;
+    } else if remotes.len() == 1 {
+        // リモートが一つのみである場合は確認ダイアログを開く
+        update(Message::OpenPushConfirmDialog, app)?;
+    } else {
+        app.app_state
+            .ui_state
+            .add_log("No remotes configured.", OperationLogKind::Error);
+    }
+    Ok(())
+}
+
+/// プッシュ前の確認ダイアログを表示
+fn open_push_confirm_dialog(app: &mut Application) -> Result<()> {
+    let remote = app
+        .app_state
+        .repo_state
+        .remotes
+        .get(0)
+        .ok_or_eyre("failed get remote")?;
+    // 選択しているブランチ
+    let index = app
+        .app_state
+        .ui_state
+        .branch_screen_state
+        .selection
+        .selected_index;
+    let branches = &app.app_state.repo_state.branches;
+    let branch = branches
+        .get(index)
+        .ok_or_eyre("failed get target branch.")?;
+    let state = PushConfirmDialogState {
+        remote: remote.to_string(),
+        branch_name: branch.name.to_string(),
+    };
+    app.app_state.ui_state.dialog = Some(Dialog::PushConfirm(state));
+    Ok(())
+}
+
+/// 確認ダイアログで確認した後のPushアクション
+fn push(app: &mut Application) -> Result<()> {
+    if let Some(Dialog::PushConfirm(state)) = &app.app_state.ui_state.dialog {
+        runner::exec_push(
+            app.git_service.clone(),
+            app.sender.clone(),
+            &state.remote,
+            &state.branch_name,
+        );
+        app.app_state.ui_state.dialog = None;
+    }
+    Ok(())
+}
+
+/// 確認ダイアログでの確認後のアクション
+fn handle_confirm_dialog_accepted(app: &mut Application) -> Result<()> {
+    if let Some(Dialog::Confirm(state)) = app.app_state.ui_state.dialog.as_mut() {
+        let message = std::mem::replace(&mut state.on_confirm, Message::None);
+        app.app_state.ui_state.dialog = None;
+        update(message, app)?; // update関数を再帰呼び出し
     }
     Ok(())
 }

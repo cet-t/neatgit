@@ -167,3 +167,19 @@ pub fn exec_merge_branch(
         Err(e) => sender.send(Message::GitFailed(e)),
     });
 }
+
+/// リモートへのプッシュを実行
+pub fn exec_push(
+    git: GitService,
+    sender: Sender<Message>,
+    remote: impl Into<String>,
+    branch_name: impl Into<String>,
+) {
+    let remote = remote.into();
+    let branch = branch_name.into();
+    let log_msg = format!("Pushed changed to '{}'", &remote);
+    thread::spawn(move || match git.push(&remote, &branch) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}

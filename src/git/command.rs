@@ -238,6 +238,12 @@ pub fn create_branch(path: &Path, branch: &str) -> Result<Output> {
     git_output(path, args)
 }
 
+/// プッシュ
+pub fn push_branch(path: &Path, remote: &str, branch: &str) -> Result<Output> {
+    let args = &["push", remote, branch];
+    git_output(path, args)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
