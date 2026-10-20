@@ -1152,7 +1152,7 @@ mod tests {
         let _ = update(Message::OpenBranchCreateDialog, &mut app);
         assert!(matches!(
             app.app_state.ui_state.dialog,
-            Some(Dialog::BranchCreate(_))
+            Some(Dialog::BranchCreate{ state: _, textarea: _})
         ));
 
         let _ = update(Message::CloseDialog, &mut app);
