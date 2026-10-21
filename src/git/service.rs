@@ -4,7 +4,7 @@ use std::{path::PathBuf, process::Output};
 use color_eyre::eyre::{Ok, Result};
 
 use crate::git::{
-    command,
+    command, detect,
     model::{Commit, CommitDetail, DiffFile, MergeOption, RepositoryState},
     parser::{parse_branch, parse_diff, parse_file, parse_log, parse_patch, parse_stash},
 };
@@ -34,6 +34,7 @@ impl GitService {
             files: parse_file(command::status(&self.root_path)?),
             head: command::get_head(&self.root_path)?,
             stashes: parse_stash(command::stash_list(&self.root_path)?),
+            operation_state: detect::detect_operation_state(&self.root_path)?,
         })
     }
 

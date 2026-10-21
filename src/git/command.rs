@@ -244,6 +244,22 @@ pub fn push_branch(path: &Path, remote: &str, branch: &str) -> Result<Output> {
     git_output(path, args)
 }
 
+/// git/MERGE_HEADのパスを取得
+pub fn resolve_git_path(repo_path: &Path, path: &str) -> Result<PathBuf> {
+    let output = Command::new("git")
+        .args(["rev-parse", "--git-path", path])
+        .current_dir(repo_path)
+        .output()?;
+
+    if !output.status.success() {
+        bail!("git rev-parse --git-path {} failed", path);
+    }
+
+    let path = String::from_utf8(output.stdout)?.trim_end().to_owned();
+
+    Ok(PathBuf::from(path))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
