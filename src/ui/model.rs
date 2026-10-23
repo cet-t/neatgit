@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use ratatui_textarea::TextArea;
 
 use crate::{
-    git::model::{Commit, CommitDetail, DiffFile, GitFile},
+    git::model::{
+        Commit, CommitDetail, DiffFile, FileStatus, GitFile, OperationState, RepositoryState,
+    },
     message::Message,
 };
 
@@ -17,6 +19,7 @@ pub struct UiState {
     pub branch_screen_state: BranchScreenState,
     pub stash_screen_state: StashScreenState,
     pub operation_log: Vec<OperationLog>,
+    pub summary: RepositorySummary,
 }
 
 impl UiState {
@@ -326,6 +329,44 @@ pub struct StatLine {
     pub add: usize,
     pub del: usize,
     pub total: usize,
+}
+
+/// State Paneに表示用の状態
+#[derive(Debug, Default)]
+pub enum RepositorySummary {
+    #[default]
+    Clean,
+    ChangesPresent,
+    OperationInProgress(OperationState),
+    Conflict,
+}
+
+impl RepositorySummary {
+    pub fn from_repository(state: &RepositoryState) -> Self {
+        let has_conflict = state.files.iter().any(|file| {
+            file.index_status == FileStatus::Conflicted
+                || file.worktree_status == FileStatus::Conflicted
+        });
+
+        if has_conflict {
+            return Self::Conflict;
+        }
+
+        if !matches!(state.operation_state, OperationState::None) {
+            return Self::OperationInProgress(state.operation_state);
+        }
+
+        let has_changes = state.files.iter().any(|file| {
+            file.index_status != FileStatus::Unmodified
+                || file.worktree_status != FileStatus::Unmodified
+        });
+
+        if has_changes {
+            return Self::ChangesPresent;
+        }
+
+        Self::Clean
+    }
 }
 
 #[cfg(test)]

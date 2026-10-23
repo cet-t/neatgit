@@ -29,7 +29,7 @@ use crate::{
             BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
             BranchMergeDialogState, CommandDialogState, CommitDialogState, Dialog, DiffFileView,
             FileScreenFocus, HunkMeta, Mode, OperationLogKind, PendingHunkFocus,
-            ProgressDialogState, PushConfirmDialogState, Screen,
+            ProgressDialogState, PushConfirmDialogState, RepositorySummary, Screen,
         },
     },
 };
@@ -87,8 +87,9 @@ fn quit(app: &mut Application) -> Result<()> {
 
 /// リポジトリの更新処理
 fn fetch_repository_state(state: RepositoryState, app: &mut Application) -> Result<()> {
-    app.app_state.repo_state = state;
+    app.app_state.ui_state.summary = RepositorySummary::from_repository(&state);
     app.app_state.ui_state.dialog = None;
+    app.app_state.repo_state = state;
     Ok(())
 }
 
@@ -113,6 +114,7 @@ fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Re
         .pending_hunk_focus
         .take();
 
+    app.app_state.ui_state.summary = RepositorySummary::from_repository(&result.repo_state);
     app.app_state.repo_state = result.repo_state;
     app.app_state.ui_state.dialog = None;
     app.app_state
