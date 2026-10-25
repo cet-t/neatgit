@@ -168,7 +168,7 @@ impl MergeOption {
 }
 
 /// Git操作の状態
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Copy)]
 pub enum OperationState {
     #[default]
     None,

@@ -33,7 +33,7 @@ fn main() -> Result<()> {
     };
     let _ = app.sender.send(Message::Reload); // Gitリポジトリの初期化処
     // イベントポーリングをスタート
-    event::start_event_polling(240, app.sender.clone());
+    event::start_event_polling(100, app.sender.clone());
 
     //以下、ループ内でメッセージの受信とappの更新を行なう
     let _ = ratatui::run(|terminal| run_app(terminal, app))?;
@@ -44,13 +44,14 @@ fn main() -> Result<()> {
 /// アプリケーションを起動
 fn run_app(terminal: &mut DefaultTerminal, mut app: Application) -> Result<()> {
     while !app.app_state.is_quit {
-        let _ = terminal.draw(|frame| ui::render(frame, &app));
         let message = match app.receiver.recv()? {
             // TerminalEventはメッセージに変換
             Message::TerminalEvent(e) => event_to_message(&e, &mut app.app_state.ui_state),
             msg => msg,
         };
         let _ = update(message, &mut app)?;
+        // TODO: イベントを受信する度に描画が発生する。Tickを受信すると、その度に描画が走るのでそれを防ぐ
+        let _ = terminal.draw(|frame| ui::render(frame, &app));
     }
     Ok(())
 }

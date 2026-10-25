@@ -29,10 +29,12 @@ use crate::{
             BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
             BranchMergeDialogState, CommandDialogState, CommitDialogState, Dialog, DiffFileView,
             FileScreenFocus, HunkMeta, Mode, OperationLogKind, PendingHunkFocus,
-            ProgressDialogState, PushConfirmDialogState, Screen,
+            PushConfirmDialogState, RepositorySummary, Screen,
         },
     },
 };
+
+const PROCESS_PENDING_MSG: &str = "Another operation is in progress.";
 
 /// Messageを受けてAppState更新とGitコマンドの実行をする処理
 pub fn update(message: Message, app: &mut Application) -> Result<()> {
@@ -75,6 +77,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::ConfrimDialogAccepted => handle_confirm_dialog_accepted(app),
         Message::Push => push(app),
         Message::PreparePush => prepare_push(app),
+        Message::Tick => on_tick(app),
         _ => Ok(()),
     }
 }
@@ -87,8 +90,10 @@ fn quit(app: &mut Application) -> Result<()> {
 
 /// リポジトリの更新処理
 fn fetch_repository_state(state: RepositoryState, app: &mut Application) -> Result<()> {
-    app.app_state.repo_state = state;
+    app.app_state.ui_state.summary = RepositorySummary::from_repository(&state);
     app.app_state.ui_state.dialog = None;
+    app.app_state.ui_state.active_process = None;
+    app.app_state.repo_state = state;
     Ok(())
 }
 
@@ -113,8 +118,10 @@ fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Re
         .pending_hunk_focus
         .take();
 
+    app.app_state.ui_state.summary = RepositorySummary::from_repository(&result.repo_state);
     app.app_state.repo_state = result.repo_state;
     app.app_state.ui_state.dialog = None;
+    app.app_state.ui_state.remove_active_process();
     app.app_state
         .ui_state
         .add_log(log_msg, OperationLogKind::Normal);
@@ -190,6 +197,11 @@ fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Re
     Ok(())
 }
 
+fn on_tick(app: &mut Application) -> Result<()> {
+    app.app_state.ui_state.frame_next();
+    Ok(())
+}
+
 /// 操作元の変更種別が消えた場合、そのペインに表示すべき Hunk は残っていない。
 fn hunk_source_is_exhausted(file: &crate::git::model::GitFile, focus: FileScreenFocus) -> bool {
     match focus {
@@ -212,33 +224,36 @@ fn set_hunk_focus_to_first_line(app: &mut Application, focus: FileScreenFocus) {
 /// Git処理の失敗
 fn fail_git(err: color_eyre::eyre::Error, app: &mut Application) -> Result<()> {
     app.app_state.ui_state.dialog = None;
+    app.app_state.ui_state.remove_active_process();
     app.app_state.ui_state.file_screen_state.pending_hunk_focus = None;
     app.app_state
         .ui_state
-        .add_log(format!("Git error: {}", err), OperationLogKind::Error);
+        .add_log(format!("Git Error: {}", err), OperationLogKind::Error);
     Ok(())
 }
 
 /// AppStateのリロード処理
 fn reload(app: &mut Application) -> Result<()> {
-    if !matches!(app.app_state.ui_state.dialog, Some(Dialog::Progress(_))) {
-        let state = ProgressDialogState {
-            text: "Reloading Git Status...".to_string(),
-        };
-        app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
+    if !app.app_state.ui_state.has_process() {
+        app.app_state.ui_state.active_process = Some("Reloading Git Status...".to_string());
         runner::exec_refresh_repository_state(app.git_service.clone(), app.sender.clone());
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     };
     Ok(())
 }
 
 /// Git fetch処理
 fn fetch(app: &mut Application) -> Result<()> {
-    if !matches!(app.app_state.ui_state.dialog, Some(Dialog::Progress(_))) {
-        let state = ProgressDialogState {
-            text: "Fetching...".to_string(),
-        };
-        app.app_state.ui_state.dialog = Some(Dialog::Progress(state));
+    if !app.app_state.ui_state.has_process() {
+        app.app_state.ui_state.active_process = Some("Fetching...".to_string());
         runner::exec_fetch(app.git_service.clone(), app.sender.clone());
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     };
     Ok(())
 }
@@ -291,32 +306,44 @@ fn focus_right(app: &mut Application) -> Result<()> {
 
 /// スクリーン遷移
 fn navigate_to(screen: Screen, app: &mut Application) -> Result<()> {
-    app.app_state.ui_state.current_screen = screen;
     if screen == Screen::File {
-        app.app_state.ui_state.file_screen_state.focus = FileScreenFocus::Files;
-        app.app_state
-            .ui_state
-            .file_screen_state
-            .file_select
-            .selected_index = 0;
-        app.app_state
-            .ui_state
-            .file_screen_state
-            .unstaged_cursor
-            .selected_index = 0;
-        app.app_state
-            .ui_state
-            .file_screen_state
-            .staged_cursor
-            .selected_index = 0;
+        if !app.app_state.ui_state.has_process() {
+            app.app_state
+                .ui_state
+                .set_active_process("loading file detail...");
+            app.app_state.ui_state.file_screen_state.focus = FileScreenFocus::Files;
+            app.app_state
+                .ui_state
+                .file_screen_state
+                .file_select
+                .selected_index = 0;
+            app.app_state
+                .ui_state
+                .file_screen_state
+                .unstaged_cursor
+                .selected_index = 0;
+            app.app_state
+                .ui_state
+                .file_screen_state
+                .staged_cursor
+                .selected_index = 0;
 
-        // TODO: Fileスクリーンへ遷移の場合は選択されているファイルのdiffを読み込み
-        // staged_fileとunstaged_fileがどちらも空の場合は読み込む
-        if !app.app_state.repo_state.files.is_empty() {
-            // TODO: Git実行中のため排他的な実装とする
-            runner::exec_get_file_diff(app.git_service.clone(), app.sender.clone());
-            runner::exec_get_staged_file_diff(app.git_service.clone(), app.sender.clone());
+            // Fileスクリーンへ変更
+            app.app_state.ui_state.current_screen = screen;
+            // Fileスクリーンへ遷移の場合は選択されているファイルのdiffを読み込み
+            // staged_fileとunstaged_fileがどちらも空の場合は読み込む
+            if !app.app_state.repo_state.files.is_empty() {
+                // 他のGit処理と排他的な実装とする
+                runner::exec_get_file_diff(app.git_service.clone(), app.sender.clone());
+                runner::exec_get_staged_file_diff(app.git_service.clone(), app.sender.clone());
+            }
+        } else {
+            app.app_state
+                .ui_state
+                .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
         }
+    } else {
+        app.app_state.ui_state.current_screen = screen;
     }
     Ok(())
 }
@@ -544,20 +571,26 @@ fn select_prev(app: &mut Application) -> Result<()> {
 /// コミットを選択する
 fn select_commit(app: &mut Application) -> Result<()> {
     // 選択されているコミットの詳細を取得する
-    app.app_state.ui_state.dialog = Some(Dialog::Progress(ProgressDialogState {
-        text: "Fetching Commit Deteil...".to_string(),
-    }));
     let index = app
         .app_state
         .ui_state
         .log_screen_state
         .selection
         .selected_index;
-    runner::exec_get_commit_hunk(
-        app.git_service.clone(),
-        app.sender.clone(),
-        &app.app_state.repo_state.commits[index].hash,
-    );
+    if !app.app_state.ui_state.has_process() {
+        app.app_state
+            .ui_state
+            .set_active_process("Fetching Commit Deteil...");
+        runner::exec_get_commit_hunk(
+            app.git_service.clone(),
+            app.sender.clone(),
+            &app.app_state.repo_state.commits[index].hash,
+        );
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+    }
     Ok(())
 }
 
@@ -582,7 +615,7 @@ fn set_commit_detail(app: &mut Application, commit_detail: CommitDetail) -> Resu
         .set_detail_len(calc_commit_detail_row(&commit_detail, commit));
     app.app_state.ui_state.log_screen_state.mode = Mode::Detail;
     app.app_state.ui_state.log_screen_state.commit_detail = Some(commit_detail);
-    app.app_state.ui_state.dialog = None;
+    app.app_state.ui_state.remove_active_process();
     Ok(())
 }
 
@@ -604,12 +637,14 @@ fn close_detail(app: &mut Application) -> Result<()> {
 fn set_file_diff(app: &mut Application, files: Vec<DiffFile>) -> Result<()> {
     app.app_state.ui_state.file_screen_state.unstaged_view =
         files.into_iter().map(create_view_file).collect();
+    app.app_state.ui_state.remove_active_process();
     Ok(())
 }
 
 fn set_staged_file_diff(app: &mut Application, files: Vec<DiffFile>) -> Result<()> {
     app.app_state.ui_state.file_screen_state.staged_view =
         files.into_iter().map(create_view_file).collect();
+    app.app_state.ui_state.remove_active_process();
     Ok(())
 }
 
@@ -734,10 +769,19 @@ fn toggle_selected_file_stage(app: &mut Application, unstage: bool) -> Result<()
         .ok_or_eyre("failed get selected file")?;
     let path = file.path.to_string_lossy().to_string();
 
-    if unstage {
-        runner::exec_unstage_file(app.git_service.clone(), app.sender.clone(), path);
+    if !app.app_state.ui_state.has_process() {
+        app.app_state
+            .ui_state
+            .set_active_process("Changing file status...");
+        if unstage {
+            runner::exec_unstage_file(app.git_service.clone(), app.sender.clone(), path);
+        } else {
+            runner::exec_stage_file(app.git_service.clone(), app.sender.clone(), path);
+        }
     } else {
-        runner::exec_stage_file(app.git_service.clone(), app.sender.clone(), path);
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
     Ok(())
 }
@@ -808,13 +852,22 @@ fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
         target_focus,
         is_new_file,
     });
-    runner::exec_toggle_hunk_stage(
-        app.git_service.clone(),
-        app.sender.clone(),
-        file_path.to_str().unwrap_or(""),
-        patch,
-        reverse,
-    );
+    if !app.app_state.ui_state.has_process() {
+        app.app_state
+            .ui_state
+            .set_active_process("Changing file status...");
+        runner::exec_toggle_hunk_stage(
+            app.git_service.clone(),
+            app.sender.clone(),
+            file_path.to_str().unwrap_or(""),
+            patch,
+            reverse,
+        );
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+    }
     app.app_state
         .ui_state
         .file_screen_state
@@ -843,8 +896,16 @@ fn update_textarea(app: &mut Application, key: KeyEvent) -> Result<()> {
     Ok(())
 }
 
-fn commit(app: &Application, message: &str) -> Result<()> {
-    runner::exec_commit(app.git_service.clone(), app.sender.clone(), message);
+/// コミット実行
+fn commit(app: &mut Application, message: &str) -> Result<()> {
+    if !app.app_state.ui_state.has_process() {
+        app.app_state.ui_state.set_active_process("Commiting...");
+        runner::exec_commit(app.git_service.clone(), app.sender.clone(), message);
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+    }
     Ok(())
 }
 
@@ -852,6 +913,7 @@ fn set_commits(app: &mut Application, commits: Vec<Commit>) -> Result<()> {
     let state = &mut app.app_state.ui_state.branch_screen_state;
     state.mode = Mode::Detail;
     state.commits = Some(commits);
+    app.app_state.ui_state.remove_active_process();
     Ok(())
 }
 
@@ -865,12 +927,21 @@ fn select_branch(app: &mut Application) -> Result<()> {
         .ok_or_eyre("failed get branch name")?
         .name;
     state.detail_selection.selected_index = 0;
-    runner::exec_load_log_by_branch(app.git_service.clone(), app.sender.clone(), branch_name);
+    if !app.app_state.ui_state.has_process() {
+        app.app_state
+            .ui_state
+            .set_active_process("loading branch detail...");
+        runner::exec_load_log_by_branch(app.git_service.clone(), app.sender.clone(), branch_name);
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+    }
     Ok(())
 }
 
 /// ブランチの切り替え
-fn switch_branch(app: &Application) -> Result<()> {
+fn switch_branch(app: &mut Application) -> Result<()> {
     let branches = &app.app_state.repo_state.branches;
     let index = app
         .app_state
@@ -878,11 +949,28 @@ fn switch_branch(app: &Application) -> Result<()> {
         .branch_screen_state
         .selection
         .selected_index;
-    let branch_name = &branches
-        .get(index)
-        .ok_or_eyre("failed get branch name")?
-        .name;
-    runner::exec_switch_branch(app.git_service.clone(), app.sender.clone(), branch_name);
+    if let Some(branch) = branches.get(index) {
+        if branch.is_head {
+            app.app_state
+                .ui_state
+                .add_log("Already on the current branch.", OperationLogKind::Alert);
+        } else {
+            if !app.app_state.ui_state.has_process() {
+                app.app_state
+                    .ui_state
+                    .set_active_process("Switching branch...");
+                runner::exec_switch_branch(
+                    app.git_service.clone(),
+                    app.sender.clone(),
+                    &branch.name,
+                );
+            } else {
+                app.app_state
+                    .ui_state
+                    .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+            }
+        }
+    }
     Ok(())
 }
 
@@ -919,19 +1007,24 @@ fn toggle_branch_delete_option(app: &mut Application) -> Result<()> {
 
 /// ブランチ削除を実行する
 fn confirm_delete_branch(app: &mut Application) -> Result<()> {
-    if let Some(Dialog::BranchDelete(state)) = &app.app_state.ui_state.dialog {
+    if let Some(Dialog::BranchDelete(state)) = &app.app_state.ui_state.dialog.take() {
         let branch_name = state.branch_name.clone();
         let force = state.selected_option == BranchDeleteOption::Force;
-        let progress_state = ProgressDialogState {
-            text: format!("Deleting branch '{}'...", branch_name),
-        };
-        app.app_state.ui_state.dialog = Some(Dialog::Progress(progress_state));
-        runner::exec_delete_branch(
-            app.git_service.clone(),
-            app.sender.clone(),
-            branch_name,
-            force,
-        );
+        if !app.app_state.ui_state.has_process() {
+            app.app_state
+                .ui_state
+                .set_active_process(&format!("Deleting branch '{}'...", branch_name));
+            runner::exec_delete_branch(
+                app.git_service.clone(),
+                app.sender.clone(),
+                branch_name,
+                force,
+            );
+        } else {
+            app.app_state
+                .ui_state
+                .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+        }
     }
     Ok(())
 }
@@ -941,13 +1034,18 @@ fn create_branch(app: &mut Application, branch_name: &str) -> Result<()> {
     if let Some(Dialog::BranchCreate {
         state: _,
         textarea: _,
-    }) = &app.app_state.ui_state.dialog
+    }) = &app.app_state.ui_state.dialog.take()
     {
-        let progress_state = ProgressDialogState {
-            text: format!("Creating branch '{}'...", branch_name),
-        };
-        app.app_state.ui_state.dialog = Some(Dialog::Progress(progress_state));
-        runner::exec_create_branch(app.git_service.clone(), app.sender.clone(), branch_name);
+        if !app.app_state.ui_state.has_process() {
+            app.app_state
+                .ui_state
+                .set_active_process(&format!("Creating branch '{}'...", branch_name));
+            runner::exec_create_branch(app.git_service.clone(), app.sender.clone(), branch_name);
+        } else {
+            app.app_state
+                .ui_state
+                .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+        }
     }
     Ok(())
 }
@@ -975,21 +1073,30 @@ fn open_merge_dialog(app: &mut Application) -> Result<()> {
     Ok(())
 }
 
+// マージ処理の確定
 fn confirm_merge_branch(app: &mut Application, branch_name: &str) -> Result<()> {
     // 選択オプションの特定
-    if let Some(Dialog::BranchMerge(state)) = &app.app_state.ui_state.dialog {
+    if let Some(Dialog::BranchMerge(state)) = &app.app_state.ui_state.dialog.take() {
         let index = state.selected_option.selected_index;
         let option = MergeOption::from_index(index).ok_or_eyre("failed to get merge option!")?;
-        let progress_state = ProgressDialogState {
-            text: format!("Merging branch '{}'...", branch_name),
-        };
-        app.app_state.ui_state.dialog = Some(Dialog::Progress(progress_state));
-        runner::exec_merge_branch(
-            app.git_service.clone(),
-            app.sender.clone(),
-            branch_name,
-            option,
-        );
+        // マージ確認ダイアログの消去
+        app.app_state.ui_state.dialog = None;
+        // 実行
+        if !app.app_state.ui_state.has_process() {
+            app.app_state
+                .ui_state
+                .set_active_process(&format!("Merging branch '{}'...", branch_name));
+            runner::exec_merge_branch(
+                app.git_service.clone(),
+                app.sender.clone(),
+                branch_name,
+                option,
+            );
+        } else {
+            app.app_state
+                .ui_state
+                .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+        }
     }
     Ok(())
 }
@@ -1041,14 +1148,22 @@ fn open_push_confirm_dialog(app: &mut Application) -> Result<()> {
 
 /// 確認ダイアログで確認した後のPushアクション
 fn push(app: &mut Application) -> Result<()> {
-    if let Some(Dialog::PushConfirm(state)) = &app.app_state.ui_state.dialog {
-        runner::exec_push(
-            app.git_service.clone(),
-            app.sender.clone(),
-            &state.remote,
-            &state.branch_name,
-        );
-        app.app_state.ui_state.dialog = None;
+    if let Some(Dialog::PushConfirm(state)) = &app.app_state.ui_state.dialog.take() {
+        if !app.app_state.ui_state.has_process() {
+            app.app_state
+                .ui_state
+                .set_active_process(&format!("Merging branch ..."));
+            runner::exec_push(
+                app.git_service.clone(),
+                app.sender.clone(),
+                &state.remote,
+                &state.branch_name,
+            );
+        } else {
+            app.app_state
+                .ui_state
+                .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+        }
     }
     Ok(())
 }
@@ -1068,7 +1183,7 @@ mod tests {
     use super::*;
     use crate::{
         git::{model::GitFile, service::GitService},
-        ui::model::FileScreenFocus,
+        ui::model::{FileScreenFocus, ProgressDialogState},
     };
     use std::{path::PathBuf, sync::mpsc};
 
@@ -1582,11 +1697,8 @@ mod tests {
             }))
         ));
 
-        // 5. ConfirmDeleteBranch -> Progress に移行
+        // 5. ConfirmDeleteBranch -> 実行中
         let _ = update(Message::ConfirmDeleteBranch, &mut app);
-        assert!(matches!(
-            app.app_state.ui_state.dialog,
-            Some(Dialog::Progress(_))
-        ));
+        assert!(app.app_state.ui_state.has_process());
     }
 }
