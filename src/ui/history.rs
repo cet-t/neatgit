@@ -4,7 +4,8 @@ use ratatui::{
     Frame,
     layout::Rect,
     style::Stylize,
-    widgets::{Block, BorderType, List, ListItem, ListState},
+    text::Line,
+    widgets::{Block, BorderType, Paragraph},
 };
 
 use crate::{
@@ -18,21 +19,23 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
         .title(" Operation Log ");
 
     let cnt = app.app_state.ui_state.operation_log.len();
-    let log_list = List::new(create_log_list(&app.app_state.ui_state.operation_log)).block(block);
-    let mut list_state = ListState::default();
-    list_state.select(if cnt > 0 { Some(cnt - 1) } else { Some(0) });
+    let log_list = Paragraph::new(create_log_list(&app.app_state.ui_state.operation_log))
+        .block(block)
+        .scroll((if cnt > 5 { (cnt - 4) as u16 } else { 0 }, 0));
 
-    frame.render_stateful_widget(log_list, area, &mut list_state);
+    frame.render_widget(log_list, area);
 }
 
-fn create_log_list<'a>(list: &'a [OperationLog]) -> Vec<ListItem<'a>> {
+fn create_log_list<'a>(list: &'a [OperationLog]) -> Vec<Line<'a>> {
     list.iter().map(create_log_item).collect()
 }
 
-fn create_log_item<'a>(log: &'a OperationLog) -> ListItem<'a> {
+fn create_log_item<'a>(log: &'a OperationLog) -> Line<'a> {
+    let text = log.text.replace(['\n', '\t'], " "); // ステートペインでは1行で表示する
+
     match log.kind() {
-        OperationLogKind::Normal => ListItem::new(format!("- {}", log.text())).white(),
-        OperationLogKind::Error => ListItem::new(format!("- {}", log.text())).red(),
-        OperationLogKind::Alert => ListItem::new(format!("- {}", log.text())).yellow(),
+        OperationLogKind::Normal => Line::from(format!(" - {}", text)).white(),
+        OperationLogKind::Error => Line::from(format!(" - {}", text)).red(),
+        OperationLogKind::Alert => Line::from(format!(" - {}", text)).yellow(),
     }
 }

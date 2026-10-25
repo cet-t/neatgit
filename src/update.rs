@@ -224,10 +224,11 @@ fn set_hunk_focus_to_first_line(app: &mut Application, focus: FileScreenFocus) {
 /// Git処理の失敗
 fn fail_git(err: color_eyre::eyre::Error, app: &mut Application) -> Result<()> {
     app.app_state.ui_state.dialog = None;
+    app.app_state.ui_state.remove_active_process();
     app.app_state.ui_state.file_screen_state.pending_hunk_focus = None;
     app.app_state
         .ui_state
-        .add_log(format!("Git error: {}", err), OperationLogKind::Error);
+        .add_log(format!("Git Error: {}", err), OperationLogKind::Error);
     Ok(())
 }
 
@@ -948,19 +949,27 @@ fn switch_branch(app: &mut Application) -> Result<()> {
         .branch_screen_state
         .selection
         .selected_index;
-    let branch_name = &branches
-        .get(index)
-        .ok_or_eyre("failed get branch name")?
-        .name;
-    if !app.app_state.ui_state.has_process() {
-        app.app_state
-            .ui_state
-            .set_active_process("Switching branch...");
-        runner::exec_switch_branch(app.git_service.clone(), app.sender.clone(), branch_name);
-    } else {
-        app.app_state
-            .ui_state
-            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+    if let Some(branch) = branches.get(index) {
+        if branch.is_head {
+            app.app_state
+                .ui_state
+                .add_log("Already on the current branch.", OperationLogKind::Alert);
+        } else {
+            if !app.app_state.ui_state.has_process() {
+                app.app_state
+                    .ui_state
+                    .set_active_process("Switching branch...");
+                runner::exec_switch_branch(
+                    app.git_service.clone(),
+                    app.sender.clone(),
+                    &branch.name,
+                );
+            } else {
+                app.app_state
+                    .ui_state
+                    .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+            }
+        }
     }
     Ok(())
 }
