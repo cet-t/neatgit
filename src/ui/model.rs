@@ -19,7 +19,9 @@ pub struct UiState {
     pub branch_screen_state: BranchScreenState,
     pub stash_screen_state: StashScreenState,
     pub operation_log: Vec<OperationLog>,
-    pub summary: RepositorySummary,
+    pub summary: RepositorySummary,     // ユーザー表示向けの状態の要約
+    pub active_process: Option<String>, // git処理中表示の文言
+    pub spinner_frame: usize,
 }
 
 impl UiState {
@@ -27,7 +29,31 @@ impl UiState {
     pub fn add_log(&mut self, text: impl Into<String>, kind: OperationLogKind) {
         self.operation_log.push(OperationLog::new(text, kind));
     }
+
+    // スピナーのフレームを次に進める
+    pub fn frame_next(&mut self) {
+        if self.active_process.is_some() {
+            self.spinner_frame = (self.spinner_frame + 1) % SPINNER_FRAMES.len();
+        }
+    }
+
+    // 表示用のメッセージを設定
+    pub fn set_active_process(&mut self, message: &str) {
+        self.active_process = Some(message.to_owned());
+    }
+
+    // 表示用のメッセージを削除
+    pub fn remove_active_process(&mut self) {
+        self.active_process = None;
+    }
+
+    // Git処理中かどうか
+    pub fn has_process(&self) -> bool {
+        self.active_process.is_some()
+    }
 }
+
+pub const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 // 画面内のペイン/領域フォーカス
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
