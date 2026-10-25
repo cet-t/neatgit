@@ -10,6 +10,7 @@ pub struct RepositoryState {
     pub head: String,
     pub files: Vec<GitFile>,
     pub stashes: Vec<Stash>,
+    pub operation_state: OperationState,
 }
 
 impl RepositoryState {
@@ -164,4 +165,14 @@ impl MergeOption {
     pub fn from_index(index: usize) -> Option<Self> {
         Self::ALL.get(index).copied()
     }
+}
+
+/// Git操作の状態
+#[derive(Debug, Default, Clone, Copy)]
+pub enum OperationState {
+    #[default]
+    None,
+    Merge,
+    Rebase,
+    CherryPick,
 }

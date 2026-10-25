@@ -27,6 +27,8 @@ pub enum Message {
     Error(Error),
     /// リサイズ
     Resize(u16, u16), // width x height
+    /// スピナー制御用にTickを送信
+    Tick,
 
     // ──────────────────────────────
     // 画面ナビゲーション
