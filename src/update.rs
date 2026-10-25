@@ -307,10 +307,8 @@ fn focus_right(app: &mut Application) -> Result<()> {
 /// スクリーン遷移
 fn navigate_to(screen: Screen, app: &mut Application) -> Result<()> {
     if screen == Screen::File {
+        // 他のGit処理と排他的な実装とする
         if !app.app_state.ui_state.has_process() {
-            app.app_state
-                .ui_state
-                .set_active_process("loading file detail...");
             app.app_state.ui_state.file_screen_state.focus = FileScreenFocus::Files;
             app.app_state
                 .ui_state
@@ -333,7 +331,9 @@ fn navigate_to(screen: Screen, app: &mut Application) -> Result<()> {
             // Fileスクリーンへ遷移の場合は選択されているファイルのdiffを読み込み
             // staged_fileとunstaged_fileがどちらも空の場合は読み込む
             if !app.app_state.repo_state.files.is_empty() {
-                // 他のGit処理と排他的な実装とする
+                app.app_state
+                    .ui_state
+                    .set_active_process("loading file detail...");
                 runner::exec_get_file_diff(app.git_service.clone(), app.sender.clone());
                 runner::exec_get_staged_file_diff(app.git_service.clone(), app.sender.clone());
             }
