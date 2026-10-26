@@ -52,7 +52,7 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
             Dialog::PushConfirm(state) => handle_push_confirm_dialog_event(event, state),
         }
     } else {
-        // グローバルキーバインド (q, 1~4, ?, :, F, L, P, S)
+        // グローバルキーバインド (q, 1~4, ?, :, F, R)
         if let Some(msg) = handle_global_evnet(event) {
             return msg;
         }
@@ -72,10 +72,9 @@ fn handle_global_evnet(event: &KeyEvent) -> Option<Message> {
     match event.code {
         KeyCode::Char('q') => Some(Message::Quit),
         KeyCode::Char('F') => Some(Message::Fetch),
+        KeyCode::Char('R') => Some(Message::Reload),
         KeyCode::Char(':') => Some(Message::OpenCommandPalette),
-        KeyCode::Char('L') => Some(Message::Pull),
-        KeyCode::Char('S') => Some(Message::StashSave),
-        KeyCode::Char('?') => Some(Message::OpenCommandPalette), // ヘルプ/コマンドパレット
+        KeyCode::Char('?') => Some(Message::OpenHelpDialog), // ヘルプ/コマンドパレット
         KeyCode::Char('1') => Some(Message::NavigateTo(Screen::Log)),
         KeyCode::Char('2') => Some(Message::NavigateTo(Screen::File)),
         KeyCode::Char('3') => Some(Message::NavigateTo(Screen::Branch)),

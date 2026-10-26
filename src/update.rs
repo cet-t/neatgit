@@ -29,7 +29,7 @@ use crate::{
             BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
             BranchMergeDialogState, CommandDialogState, CommitDialogState, Dialog, DiffFileView,
             FileScreenFocus, HunkMeta, Mode, OperationLogKind, PendingHunkFocus,
-            PushConfirmDialogState, RepositorySummary, Screen,
+            PushConfirmDialogState, RepositorySummary, Screen, ScreenState,
         },
     },
 };
@@ -84,7 +84,13 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
 
 /// アプリケーションの終了処理
 fn quit(app: &mut Application) -> Result<()> {
-    app.app_state.is_quit = true;
+    if !app.app_state.ui_state.has_process() {
+        app.app_state.is_quit = true;
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+    }
     Ok(())
 }
 
@@ -92,8 +98,11 @@ fn quit(app: &mut Application) -> Result<()> {
 fn fetch_repository_state(state: RepositoryState, app: &mut Application) -> Result<()> {
     app.app_state.ui_state.summary = RepositorySummary::from_repository(&state);
     app.app_state.ui_state.dialog = None;
-    app.app_state.ui_state.active_process = None;
+    app.app_state.ui_state.remove_active_process();
     app.app_state.repo_state = state;
+    app.app_state
+        .ui_state
+        .add_log("Repository state refreshed", OperationLogKind::Normal);
     Ok(())
 }
 
@@ -237,12 +246,23 @@ fn reload(app: &mut Application) -> Result<()> {
     if !app.app_state.ui_state.has_process() {
         app.app_state.ui_state.active_process = Some("Reloading Git Status...".to_string());
         runner::exec_refresh_repository_state(app.git_service.clone(), app.sender.clone());
+
+        // TODO: 各スクリーンのカーソルの位置を初期化
+        let ui_state = &mut app.app_state.ui_state;
+        reset_screen(&mut ui_state.log_screen_state);
+        reset_screen(&mut ui_state.file_screen_state);
+        reset_screen(&mut ui_state.branch_screen_state);
     } else {
         app.app_state
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     };
     Ok(())
+}
+
+/// スクリーンの状態初期化
+fn reset_screen(state: &mut impl ScreenState) {
+    state.reset_cursor();
 }
 
 /// Git fetch処理

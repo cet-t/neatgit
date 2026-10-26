@@ -75,6 +75,8 @@ pub enum Message {
     // ──────────────────────────────
     /// コマンドパレットを開く
     OpenCommandPalette,
+    /// Helpダイアログを開く
+    OpenHelpDialog,
     /// コミットダイアログを開く
     OpenCommitDialog,
     /// ブランチ作成ダイアログを開く
