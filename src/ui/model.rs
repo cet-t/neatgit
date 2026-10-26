@@ -55,6 +55,10 @@ impl UiState {
 
 pub const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
+pub trait ScreenState {
+    fn reset_cursor(&mut self);
+}
+
 // 画面内のペイン/領域フォーカス
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Focus {
@@ -112,6 +116,14 @@ impl LogScreenState {
     }
 }
 
+impl ScreenState for LogScreenState {
+    fn reset_cursor(&mut self) {
+        self.selection.selected_index = 0;
+        self.detail_scroll.selected_index = 0;
+        self.mode = Mode::List;
+    }
+}
+
 #[derive(Debug, PartialEq, Default)]
 pub enum Mode {
     #[default]
@@ -161,6 +173,14 @@ impl FileScreenState {
     }
 }
 
+impl ScreenState for FileScreenState {
+    fn reset_cursor(&mut self) {
+        self.file_select.selected_index = 0;
+        self.staged_cursor.selected_index = 0;
+        self.focus = FileScreenFocus::Files;
+    }
+}
+
 #[derive(Debug)]
 pub struct DiffFileView {
     pub file: DiffFile,
@@ -207,6 +227,14 @@ pub struct BranchScreenState {
     pub detail_selection: ListSelection,
     pub detail_len: usize,
     pub commits: Option<Vec<Commit>>,
+}
+
+impl ScreenState for BranchScreenState {
+    fn reset_cursor(&mut self) {
+        self.selection.selected_index = 0;
+        self.detail_selection.selected_index = 0;
+        self.mode = Mode::List;
+    }
 }
 
 #[derive(Debug, Default)]
