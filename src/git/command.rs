@@ -227,6 +227,12 @@ pub fn marge_branch(path: &Path, branch: &str, option: MergeOption) -> Result<Ou
     git_output(path, args)
 }
 
+/// リベース
+pub fn rebase(path: &Path, branch: &str) -> Result<Output> {
+    let args = &["rebase", branch];
+    git_output(path, args)
+}
+
 /// Cherry Pick
 pub fn cherry_pick(path: &Path, hash: &str) -> Result<Output> {
     git_output(path, &["cherry-pick", hash])

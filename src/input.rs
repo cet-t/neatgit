@@ -48,7 +48,7 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
             Dialog::BranchDelete(state) => handle_branch_delete_dialog_event(event, state),
             Dialog::Progress(_) => Message::None,
             Dialog::BranchMerge(state) => handle_branch_merge_dialog_event(event, state),
-            Dialog::Confirm(_) => handle_confirm_dialog_event(event),
+            Dialog::Confirm(_state) => handle_confirm_dialog_event(event),
             Dialog::PushConfirm(state) => handle_push_confirm_dialog_event(event, state),
         }
     } else {
@@ -211,6 +211,7 @@ fn handle_branch_screen_event(
             KeyCode::Char('n') => Message::OpenBranchCreateDialog,
             KeyCode::Char('M') => Message::OpenMergeDialog,
             KeyCode::Char('P') => Message::PreparePush,
+            KeyCode::Char('B') => Message::PrepareRebase,
             _ => Message::None,
         },
         Mode::Detail => match key.code {
