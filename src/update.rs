@@ -1187,7 +1187,10 @@ fn open_push_confirm_dialog(app: &mut Application) -> Result<()> {
         .get(0)
         .ok_or_eyre("failed get remote")?;
     // カレントブランチ
-    let branch = app.app_state.repo_state.current_branch()
+    let branch = app
+        .app_state
+        .repo_state
+        .current_branch()
         .ok_or_eyre("failed get target branch.")?;
     let state = PushConfirmDialogState {
         remote: remote.to_string(),
