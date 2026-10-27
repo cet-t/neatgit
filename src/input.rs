@@ -72,6 +72,7 @@ fn handle_global_evnet(event: &KeyEvent) -> Option<Message> {
     match event.code {
         KeyCode::Char('q') => Some(Message::Quit),
         KeyCode::Char('F') => Some(Message::Fetch),
+        KeyCode::Char('P') => Some(Message::PreparePush),
         KeyCode::Char('R') => Some(Message::Reload),
         KeyCode::Char(':') => Some(Message::OpenCommandPalette),
         KeyCode::Char('?') => Some(Message::OpenHelpDialog), // ヘルプ/コマンドパレット
@@ -210,7 +211,6 @@ fn handle_branch_screen_event(
             KeyCode::Char('d') => Message::OpenBranchDeleteDialog,
             KeyCode::Char('n') => Message::OpenBranchCreateDialog,
             KeyCode::Char('M') => Message::OpenMergeDialog,
-            KeyCode::Char('P') => Message::PreparePush,
             KeyCode::Char('B') => Message::PrepareRebase,
             _ => Message::None,
         },
