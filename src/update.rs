@@ -1186,16 +1186,8 @@ fn open_push_confirm_dialog(app: &mut Application) -> Result<()> {
         .remotes
         .get(0)
         .ok_or_eyre("failed get remote")?;
-    // 選択しているブランチ
-    let index = app
-        .app_state
-        .ui_state
-        .branch_screen_state
-        .selection
-        .selected_index;
-    let branches = &app.app_state.repo_state.branches;
-    let branch = branches
-        .get(index)
+    // カレントブランチ
+    let branch = app.app_state.repo_state.current_branch()
         .ok_or_eyre("failed get target branch.")?;
     let state = PushConfirmDialogState {
         remote: remote.to_string(),
@@ -1211,7 +1203,7 @@ fn push(app: &mut Application) -> Result<()> {
         if !app.app_state.ui_state.has_process() {
             app.app_state
                 .ui_state
-                .set_active_process(&format!("Merging branch ..."));
+                .set_active_process(&format!("Pushing branch..."));
             runner::exec_push(
                 app.git_service.clone(),
                 app.sender.clone(),
