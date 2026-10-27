@@ -128,6 +128,10 @@ pub enum Message {
     /// ファイルをアンステージ（`git restore --staged`）する
     UnstageFile,
     /// ファイルのHunkのステージ/アンステージを切り替える
+    /// リベースの準備
+    PrepareRebase,
+    /// リベース
+    Rebase(String),
     ///
     /// # Arguments
     ///

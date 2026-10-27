@@ -6,7 +6,7 @@
 // difficult to manage, consider separating command dispatch into a dedicated
 // dispatcher.
 
-use color_eyre::eyre::{OptionExt, Result};
+use color_eyre::eyre::{OptionExt, Result, bail};
 use crossterm::event::KeyEvent;
 use ratatui::{
     style::Stylize,
@@ -27,9 +27,9 @@ use crate::{
         common::calc_commit_detail_row,
         model::{
             BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
-            BranchMergeDialogState, CommandDialogState, CommitDialogState, Dialog, DiffFileView,
-            FileScreenFocus, HunkMeta, Mode, OperationLogKind, PendingHunkFocus,
-            PushConfirmDialogState, RepositorySummary, Screen, ScreenState,
+            BranchMergeDialogState, CommandDialogState, CommitDialogState, ConfirmDialogState,
+            Dialog, DiffFileView, FileScreenFocus, HunkMeta, Mode, OperationLogKind,
+            PendingHunkFocus, PushConfirmDialogState, RepositorySummary, Screen, ScreenState,
         },
     },
 };
@@ -77,6 +77,8 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::ConfrimDialogAccepted => handle_confirm_dialog_accepted(app),
         Message::Push => push(app),
         Message::PreparePush => prepare_push(app),
+        Message::PrepareRebase => prepare_rebase(app),
+        Message::Rebase(branch_name) => rebase(app, &branch_name),
         Message::Tick => on_tick(app),
         _ => Ok(()),
     }
@@ -1135,6 +1137,43 @@ fn prepare_push(app: &mut Application) -> Result<()> {
         app.app_state
             .ui_state
             .add_log("No remotes configured.", OperationLogKind::Error);
+    }
+    Ok(())
+}
+
+/// リベース前の準備
+fn prepare_rebase(app: &mut Application) -> Result<()> {
+    // ブランチ名の取り出し
+    let index = app
+        .app_state
+        .ui_state
+        .branch_screen_state
+        .selection
+        .selected_index;
+    if let Some(branch) = app.app_state.repo_state.branches.get(index) {
+        // 確認ダイアログ表示用のメッセージ
+        let message = format!("Rebase current branch onto '{}'?", &branch.name);
+        // ConfirmDialogの作成
+        let on_confirm = Message::Rebase(branch.name.clone());
+        app.app_state.ui_state.dialog = Some(Dialog::Confirm(ConfirmDialogState {
+            message,
+            on_confirm,
+        }));
+    } else {
+        // エラー処理
+        bail!("failed to get branch name.");
+    }
+    Ok(())
+}
+
+/// リベース実行
+fn rebase(app: &mut Application, branch_name: &str) -> Result<()> {
+    if !app.app_state.ui_state.has_process() {
+        runner::exec_rebase(app.git_service.clone(), app.sender.clone(), branch_name);
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
     Ok(())
 }

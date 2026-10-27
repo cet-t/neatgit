@@ -144,6 +144,13 @@ impl GitService {
         Ok(ServiceResult { repo_state, output })
     }
 
+    /// リベース
+    pub fn rebase(&self, branch: &str) -> Result<ServiceResult> {
+        let output = command::rebase(&self.root_path, branch)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
     /// push
     pub fn push(&self, remote: &str, branch: &str) -> Result<ServiceResult> {
         let output = command::push_branch(&self.root_path, remote, branch)?;

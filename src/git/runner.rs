@@ -168,6 +168,16 @@ pub fn exec_merge_branch(
     });
 }
 
+/// リベース実行
+pub fn exec_rebase(git: GitService, sender: Sender<Message>, branch: impl Into<String>) {
+    let branch = branch.into();
+    let log_msg = format!("Rebsed onto '{}'", &branch);
+    thread::spawn(move || match git.rebase(&branch) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
 /// リモートへのプッシュを実行
 pub fn exec_push(
     git: GitService,
