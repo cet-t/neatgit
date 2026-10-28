@@ -103,9 +103,20 @@ pub fn get_head(path: &PathBuf) -> Result<String> {
 }
 
 /// Git pull コマンド
-pub fn pull(path: &PathBuf) -> Result<()> {
-    git_output(path, &["pull"])?;
-    Ok(())
+pub fn pull(path: &PathBuf) -> Result<Output> {
+    git_output(path, &["pull"])
+}
+
+/// UpStreamの確認をするコマンド
+pub fn check_upstream(path: &Path) -> Result<Output> {
+    let args = &[
+        "rev-parse",
+        "--abbrev-ref",
+        "--symbolic-full-name",
+        "@{upstream}",
+    ];
+    let output = Command::new("git").args(args).current_dir(path).output()?;
+    Ok(output)
 }
 
 /// Git Showを実行し各コミットのHunkを取得

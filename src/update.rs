@@ -79,6 +79,9 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::PreparePush => prepare_push(app),
         Message::PrepareRebase => prepare_rebase(app),
         Message::Rebase(branch_name) => rebase(app, &branch_name),
+        Message::PreparePull => prepare_pull(app),
+        Message::ConfirmUpstream { has_upstream } => confirm_upstream(app, has_upstream),
+        Message::Pull => pull(app),
         Message::Tick => on_tick(app),
         _ => Ok(()),
     }
@@ -1228,6 +1231,48 @@ fn handle_confirm_dialog_accepted(app: &mut Application) -> Result<()> {
         let message = std::mem::replace(&mut state.on_confirm, Message::None);
         app.app_state.ui_state.dialog = None;
         update(message, app)?; // update関数を再帰呼び出し
+    }
+    Ok(())
+}
+
+fn prepare_pull(app: &mut Application) -> Result<()> {
+    if !app.app_state.ui_state.has_process() {
+        app.app_state
+            .ui_state
+            .set_active_process(&format!("Checking upstream..."));
+        runner::exec_check_upstream(app.git_service.clone(), app.sender.clone());
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+    }
+    Ok(())
+}
+
+fn confirm_upstream(app: &mut Application, has_upstream: bool) -> Result<()> {
+    app.app_state.ui_state.remove_active_process();
+    if has_upstream {
+        update(Message::Pull, app)?;
+    } else {
+        app.app_state.ui_state.add_log(
+            "Cannot pull: no upstream branch is configured for the current branch.",
+            OperationLogKind::Alert,
+        );
+    }
+    Ok(())
+}
+
+fn pull(app: &mut Application) -> Result<()> {
+    if !app.app_state.ui_state.has_process() {
+        app.app_state
+            .ui_state
+            .set_active_process(&format!("Pulling..."));
+
+        runner::exec_pull(app.git_service.clone(), app.sender.clone());
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
     Ok(())
 }

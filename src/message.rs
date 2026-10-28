@@ -115,6 +115,10 @@ pub enum Message {
     Fetch,
     /// `git pull` を実行する
     Pull,
+    /// pullの準備
+    PreparePull,
+    /// Upstreamの確認
+    ConfirmUpstream { has_upstream: bool },
     /// `git push` を実行する
     Push,
     /// プッシュの準備
