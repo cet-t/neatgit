@@ -188,7 +188,11 @@ pub fn exec_push(
 ) {
     let remote = remote.into();
     let branch = branch_name.into();
-    let log_msg = format!("Pushed changed to '{}'", &remote);
+    let log_msg = if has_upstream {
+        format!("Pushed to upstream")
+    } else {
+        format!("Pushed to '{}/{}'", &remote, &branch)
+    };
     thread::spawn(move || match git.push(&remote, &branch, has_upstream) {
         Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
         Err(e) => sender.send(Message::GitFailed(e)),
