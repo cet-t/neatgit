@@ -256,8 +256,12 @@ pub fn create_branch(path: &Path, branch: &str) -> Result<Output> {
 }
 
 /// プッシュ
-pub fn push_branch(path: &Path, remote: &str, branch: &str) -> Result<Output> {
-    let args = &["push", remote, branch];
+pub fn push_branch(path: &Path, remote: &str, branch: &str, has_upstream: bool) -> Result<Output> {
+    let args = if has_upstream {
+        &vec!["push"]
+    } else {
+        &vec!["push", "-u", remote, branch]
+    };
     git_output(path, args)
 }
 

@@ -164,8 +164,8 @@ impl GitService {
     }
 
     /// push
-    pub fn push(&self, remote: &str, branch: &str) -> Result<ServiceResult> {
-        let output = command::push_branch(&self.root_path, remote, branch)?;
+    pub fn push(&self, remote: &str, branch: &str, has_upstream: bool) -> Result<ServiceResult> {
+        let output = command::push_branch(&self.root_path, remote, branch, has_upstream)?;
         let repo_state = self.load_repository_state()?;
         Ok(ServiceResult { repo_state, output })
     }
