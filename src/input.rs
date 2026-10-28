@@ -48,11 +48,11 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
             Dialog::BranchDelete(state) => handle_branch_delete_dialog_event(event, state),
             Dialog::Progress(_) => Message::None,
             Dialog::BranchMerge(state) => handle_branch_merge_dialog_event(event, state),
-            Dialog::Confirm(_) => handle_confirm_dialog_event(event),
+            Dialog::Confirm(_state) => handle_confirm_dialog_event(event),
             Dialog::PushConfirm(state) => handle_push_confirm_dialog_event(event, state),
         }
     } else {
-        // グローバルキーバインド (q, 1~4, ?, :, F, L, P, S)
+        // グローバルキーバインド (q, 1~4, ?, :, F, R)
         if let Some(msg) = handle_global_evnet(event) {
             return msg;
         }
@@ -72,10 +72,11 @@ fn handle_global_evnet(event: &KeyEvent) -> Option<Message> {
     match event.code {
         KeyCode::Char('q') => Some(Message::Quit),
         KeyCode::Char('F') => Some(Message::Fetch),
+        KeyCode::Char('P') => Some(Message::PreparePush),
+        KeyCode::Char('L') => Some(Message::PreparePull),
+        KeyCode::Char('R') => Some(Message::Reload),
         KeyCode::Char(':') => Some(Message::OpenCommandPalette),
-        KeyCode::Char('L') => Some(Message::Pull),
-        KeyCode::Char('S') => Some(Message::StashSave),
-        KeyCode::Char('?') => Some(Message::OpenCommandPalette), // ヘルプ/コマンドパレット
+        KeyCode::Char('?') => Some(Message::OpenHelpDialog), // ヘルプ/コマンドパレット
         KeyCode::Char('1') => Some(Message::NavigateTo(Screen::Log)),
         KeyCode::Char('2') => Some(Message::NavigateTo(Screen::File)),
         KeyCode::Char('3') => Some(Message::NavigateTo(Screen::Branch)),
@@ -160,7 +161,7 @@ fn handle_branch_merge_dialog_event(event: &KeyEvent, state: &BranchMergeDialogS
 /// プッシュ確認ダイアログのキーバインドを定義
 fn handle_push_confirm_dialog_event(event: &KeyEvent, _state: &PushConfirmDialogState) -> Message {
     match event.code {
-        KeyCode::Enter => Message::Push,
+        KeyCode::Enter => Message::PushConfrimDialogAccepted,
         _ => Message::None,
     }
 }
@@ -211,7 +212,7 @@ fn handle_branch_screen_event(
             KeyCode::Char('d') => Message::OpenBranchDeleteDialog,
             KeyCode::Char('n') => Message::OpenBranchCreateDialog,
             KeyCode::Char('M') => Message::OpenMergeDialog,
-            KeyCode::Char('P') => Message::PreparePush,
+            KeyCode::Char('B') => Message::PrepareRebase,
             _ => Message::None,
         },
         Mode::Detail => match key.code {

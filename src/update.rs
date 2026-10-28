@@ -6,7 +6,7 @@
 // difficult to manage, consider separating command dispatch into a dedicated
 // dispatcher.
 
-use color_eyre::eyre::{OptionExt, Result};
+use color_eyre::eyre::{OptionExt, Result, bail};
 use crossterm::event::KeyEvent;
 use ratatui::{
     style::Stylize,
@@ -22,14 +22,14 @@ use crate::{
         runner,
         service::ServiceResult,
     },
-    message::Message,
+    message::{Message, Operation},
     ui::{
         common::calc_commit_detail_row,
         model::{
             BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
-            BranchMergeDialogState, CommandDialogState, CommitDialogState, Dialog, DiffFileView,
-            FileScreenFocus, HunkMeta, Mode, OperationLogKind, PendingHunkFocus,
-            PushConfirmDialogState, RepositorySummary, Screen,
+            BranchMergeDialogState, CommandDialogState, CommitDialogState, ConfirmDialogState,
+            Dialog, DiffFileView, FileScreenFocus, HunkMeta, Mode, OperationLogKind,
+            PendingHunkFocus, PushConfirmDialogState, RepositorySummary, Screen, ScreenState,
         },
     },
 };
@@ -54,7 +54,6 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::ConfirmDeleteBranch => confirm_delete_branch(app),
         Message::OpenCommitDialog => open_commit_dialog(app),
         Message::OpenMergeDialog => open_merge_dialog(app),
-        Message::OpenPushConfirmDialog => open_push_confirm_dialog(app),
         Message::SelectNext => select_next(app),
         Message::SelectPrev => select_prev(app),
         Message::CommitSelected => select_commit(app),
@@ -75,8 +74,21 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::Merge(branch_name) => confirm_merge_branch(app, &branch_name),
         Message::RepositoryFetched(state) => fetch_repository_state(state, app),
         Message::ConfrimDialogAccepted => handle_confirm_dialog_accepted(app),
-        Message::Push => push(app),
+        Message::PushConfrimDialogAccepted => handle_push_confirm_dialog_accepted(app),
+        Message::Push {
+            remote,
+            branch_name,
+            has_upstream,
+        } => push(app, &remote, &branch_name, has_upstream),
         Message::PreparePush => prepare_push(app),
+        Message::PrepareRebase => prepare_rebase(app),
+        Message::Rebase(branch_name) => rebase(app, &branch_name),
+        Message::PreparePull => prepare_pull(app),
+        Message::ConfirmUpstream {
+            has_upstream,
+            operation,
+        } => confirm_upstream(app, has_upstream, operation),
+        Message::Pull => pull(app),
         Message::Tick => on_tick(app),
         _ => Ok(()),
     }
@@ -84,7 +96,13 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
 
 /// アプリケーションの終了処理
 fn quit(app: &mut Application) -> Result<()> {
-    app.app_state.is_quit = true;
+    if !app.app_state.ui_state.has_process() {
+        app.app_state.is_quit = true;
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+    }
     Ok(())
 }
 
@@ -92,8 +110,11 @@ fn quit(app: &mut Application) -> Result<()> {
 fn fetch_repository_state(state: RepositoryState, app: &mut Application) -> Result<()> {
     app.app_state.ui_state.summary = RepositorySummary::from_repository(&state);
     app.app_state.ui_state.dialog = None;
-    app.app_state.ui_state.active_process = None;
+    app.app_state.ui_state.remove_active_process();
     app.app_state.repo_state = state;
+    app.app_state
+        .ui_state
+        .add_log("Repository state refreshed", OperationLogKind::Normal);
     Ok(())
 }
 
@@ -237,12 +258,23 @@ fn reload(app: &mut Application) -> Result<()> {
     if !app.app_state.ui_state.has_process() {
         app.app_state.ui_state.active_process = Some("Reloading Git Status...".to_string());
         runner::exec_refresh_repository_state(app.git_service.clone(), app.sender.clone());
+
+        // TODO: 各スクリーンのカーソルの位置を初期化
+        let ui_state = &mut app.app_state.ui_state;
+        reset_screen(&mut ui_state.log_screen_state);
+        reset_screen(&mut ui_state.file_screen_state);
+        reset_screen(&mut ui_state.branch_screen_state);
     } else {
         app.app_state
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     };
     Ok(())
+}
+
+/// スクリーンの状態初期化
+fn reset_screen(state: &mut impl ScreenState) {
+    state.reset_cursor();
 }
 
 /// Git fetch処理
@@ -307,10 +339,8 @@ fn focus_right(app: &mut Application) -> Result<()> {
 /// スクリーン遷移
 fn navigate_to(screen: Screen, app: &mut Application) -> Result<()> {
     if screen == Screen::File {
+        // 他のGit処理と排他的な実装とする
         if !app.app_state.ui_state.has_process() {
-            app.app_state
-                .ui_state
-                .set_active_process("loading file detail...");
             app.app_state.ui_state.file_screen_state.focus = FileScreenFocus::Files;
             app.app_state
                 .ui_state
@@ -333,7 +363,9 @@ fn navigate_to(screen: Screen, app: &mut Application) -> Result<()> {
             // Fileスクリーンへ遷移の場合は選択されているファイルのdiffを読み込み
             // staged_fileとunstaged_fileがどちらも空の場合は読み込む
             if !app.app_state.repo_state.files.is_empty() {
-                // 他のGit処理と排他的な実装とする
+                app.app_state
+                    .ui_state
+                    .set_active_process("loading file detail...");
                 runner::exec_get_file_diff(app.git_service.clone(), app.sender.clone());
                 runner::exec_get_staged_file_diff(app.git_service.clone(), app.sender.clone());
             }
@@ -1104,17 +1136,50 @@ fn confirm_merge_branch(app: &mut Application, branch_name: &str) -> Result<()> 
 /// Push前の準備作業
 /// リモートの保有数によって処理を変更
 fn prepare_push(app: &mut Application) -> Result<()> {
-    let remotes = &app.app_state.repo_state.remotes;
-    if remotes.len() > 1 {
-        // リモートが二つ以上ある場合は選択ダイアログを開く
-        update(Message::OpenSelectRemoteDialog, app)?;
-    } else if remotes.len() == 1 {
-        // リモートが一つのみである場合は確認ダイアログを開く
-        update(Message::OpenPushConfirmDialog, app)?;
+    if !app.app_state.ui_state.has_process() {
+        // Upstreamの有無を確認して対応を変更する
+        runner::exec_check_upstream(app.git_service.clone(), app.sender.clone(), Operation::Push);
     } else {
         app.app_state
             .ui_state
-            .add_log("No remotes configured.", OperationLogKind::Error);
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+    }
+    Ok(())
+}
+
+/// リベース前の準備
+fn prepare_rebase(app: &mut Application) -> Result<()> {
+    // ブランチ名の取り出し
+    let index = app
+        .app_state
+        .ui_state
+        .branch_screen_state
+        .selection
+        .selected_index;
+    if let Some(branch) = app.app_state.repo_state.branches.get(index) {
+        // 確認ダイアログ表示用のメッセージ
+        let message = format!("Rebase current branch onto '{}'?", &branch.name);
+        // ConfirmDialogの作成
+        let on_confirm = Message::Rebase(branch.name.clone());
+        app.app_state.ui_state.dialog = Some(Dialog::Confirm(ConfirmDialogState {
+            message,
+            on_confirm,
+        }));
+    } else {
+        // エラー処理
+        bail!("failed to get branch name.");
+    }
+    Ok(())
+}
+
+/// リベース実行
+fn rebase(app: &mut Application, branch_name: &str) -> Result<()> {
+    if !app.app_state.ui_state.has_process() {
+        runner::exec_rebase(app.git_service.clone(), app.sender.clone(), branch_name);
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
     Ok(())
 }
@@ -1127,43 +1192,51 @@ fn open_push_confirm_dialog(app: &mut Application) -> Result<()> {
         .remotes
         .get(0)
         .ok_or_eyre("failed get remote")?;
-    // 選択しているブランチ
-    let index = app
+    // カレントブランチ
+    let branch = app
         .app_state
-        .ui_state
-        .branch_screen_state
-        .selection
-        .selected_index;
-    let branches = &app.app_state.repo_state.branches;
-    let branch = branches
-        .get(index)
+        .repo_state
+        .current_branch()
         .ok_or_eyre("failed get target branch.")?;
     let state = PushConfirmDialogState {
         remote: remote.to_string(),
         branch_name: branch.name.to_string(),
+        on_confirm: Message::Push {
+            remote: remote.clone(),
+            branch_name: branch.name.clone(),
+            has_upstream: false,
+        },
     };
     app.app_state.ui_state.dialog = Some(Dialog::PushConfirm(state));
     Ok(())
 }
 
+fn handle_push_confirm_dialog_accepted(app: &mut Application) -> Result<()> {
+    if let Some(Dialog::PushConfirm(state)) = &mut app.app_state.ui_state.dialog.as_mut() {
+        let message = std::mem::replace(&mut state.on_confirm, Message::None);
+        app.app_state.ui_state.dialog = None;
+        update(message, app)?;
+    }
+    Ok(())
+}
+
 /// 確認ダイアログで確認した後のPushアクション
-fn push(app: &mut Application) -> Result<()> {
-    if let Some(Dialog::PushConfirm(state)) = &app.app_state.ui_state.dialog.take() {
-        if !app.app_state.ui_state.has_process() {
-            app.app_state
-                .ui_state
-                .set_active_process(&format!("Merging branch ..."));
-            runner::exec_push(
-                app.git_service.clone(),
-                app.sender.clone(),
-                &state.remote,
-                &state.branch_name,
-            );
-        } else {
-            app.app_state
-                .ui_state
-                .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
-        }
+fn push(app: &mut Application, remote: &str, branch_name: &str, has_upstream: bool) -> Result<()> {
+    if !app.app_state.ui_state.has_process() {
+        app.app_state
+            .ui_state
+            .set_active_process(&format!("Pushing branch..."));
+        runner::exec_push(
+            app.git_service.clone(),
+            app.sender.clone(),
+            remote,
+            branch_name,
+            has_upstream,
+        );
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
     Ok(())
 }
@@ -1174,6 +1247,82 @@ fn handle_confirm_dialog_accepted(app: &mut Application) -> Result<()> {
         let message = std::mem::replace(&mut state.on_confirm, Message::None);
         app.app_state.ui_state.dialog = None;
         update(message, app)?; // update関数を再帰呼び出し
+    }
+    Ok(())
+}
+
+fn prepare_pull(app: &mut Application) -> Result<()> {
+    if !app.app_state.ui_state.has_process() {
+        app.app_state
+            .ui_state
+            .set_active_process(&format!("Checking upstream..."));
+        runner::exec_check_upstream(app.git_service.clone(), app.sender.clone(), Operation::Pull);
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+    }
+    Ok(())
+}
+
+fn confirm_upstream(app: &mut Application, has_upstream: bool, operation: Operation) -> Result<()> {
+    app.app_state.ui_state.remove_active_process();
+    match operation {
+        Operation::Pull => {
+            if has_upstream {
+                update(Message::Pull, app)?;
+            } else {
+                app.app_state.ui_state.add_log(
+                    "Cannot pull: no upstream branch is configured for the current branch.",
+                    OperationLogKind::Alert,
+                );
+            }
+        }
+        Operation::Push => {
+            if has_upstream {
+                // 確認ダイアログ表示用のメッセージ
+                let message = format!("Push the current branch to its upstream?");
+                // ConfirmDialogの作成
+                let on_confirm = Message::Push {
+                    remote: "".to_string(),
+                    branch_name: "".to_string(),
+                    has_upstream: true,
+                };
+                app.app_state.ui_state.dialog = Some(Dialog::Confirm(ConfirmDialogState {
+                    message,
+                    on_confirm,
+                }));
+            } else {
+                let remotes = &app.app_state.repo_state.remotes;
+                if remotes.len() > 1 {
+                    // リモートが二つ以上ある場合は選択ダイアログを開く
+                    update(Message::OpenSelectRemoteDialog, app)?;
+                } else if remotes.len() == 1 {
+                    // リモートが一つのみである場合は確認ダイアログを開く
+                    open_push_confirm_dialog(app)?;
+                } else {
+                    app.app_state
+                        .ui_state
+                        .add_log("No remotes configured.", OperationLogKind::Error);
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn pull(app: &mut Application) -> Result<()> {
+    if !app.app_state.ui_state.has_process() {
+        app.app_state
+            .ui_state
+            .set_active_process(&format!("Pulling..."));
+
+        runner::exec_pull(app.git_service.clone(), app.sender.clone());
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
     Ok(())
 }

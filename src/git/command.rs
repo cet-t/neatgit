@@ -103,9 +103,20 @@ pub fn get_head(path: &PathBuf) -> Result<String> {
 }
 
 /// Git pull コマンド
-pub fn pull(path: &PathBuf) -> Result<()> {
-    git_output(path, &["pull"])?;
-    Ok(())
+pub fn pull(path: &PathBuf) -> Result<Output> {
+    git_output(path, &["pull"])
+}
+
+/// UpStreamの確認をするコマンド
+pub fn check_upstream(path: &Path) -> Result<Output> {
+    let args = &[
+        "rev-parse",
+        "--abbrev-ref",
+        "--symbolic-full-name",
+        "@{upstream}",
+    ];
+    let output = Command::new("git").args(args).current_dir(path).output()?;
+    Ok(output)
 }
 
 /// Git Showを実行し各コミットのHunkを取得
@@ -227,6 +238,12 @@ pub fn marge_branch(path: &Path, branch: &str, option: MergeOption) -> Result<Ou
     git_output(path, args)
 }
 
+/// リベース
+pub fn rebase(path: &Path, branch: &str) -> Result<Output> {
+    let args = &["rebase", branch];
+    git_output(path, args)
+}
+
 /// Cherry Pick
 pub fn cherry_pick(path: &Path, hash: &str) -> Result<Output> {
     git_output(path, &["cherry-pick", hash])
@@ -239,8 +256,12 @@ pub fn create_branch(path: &Path, branch: &str) -> Result<Output> {
 }
 
 /// プッシュ
-pub fn push_branch(path: &Path, remote: &str, branch: &str) -> Result<Output> {
-    let args = &["push", remote, branch];
+pub fn push_branch(path: &Path, remote: &str, branch: &str, has_upstream: bool) -> Result<Output> {
+    let args = if has_upstream {
+        &vec!["push"]
+    } else {
+        &vec!["push", "-u", remote, branch]
+    };
     git_output(path, args)
 }
 

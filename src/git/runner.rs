@@ -4,7 +4,7 @@ use std::{sync::mpsc::Sender, thread};
 
 use crate::{
     git::{model::MergeOption, service::GitService},
-    message::Message,
+    message::{Message, Operation},
 };
 
 ///  GitRepositoryの更新処理
@@ -168,18 +168,53 @@ pub fn exec_merge_branch(
     });
 }
 
+/// リベース実行
+pub fn exec_rebase(git: GitService, sender: Sender<Message>, branch: impl Into<String>) {
+    let branch = branch.into();
+    let log_msg = format!("Rebsed onto '{}'", &branch);
+    thread::spawn(move || match git.rebase(&branch) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
 /// リモートへのプッシュを実行
 pub fn exec_push(
     git: GitService,
     sender: Sender<Message>,
     remote: impl Into<String>,
     branch_name: impl Into<String>,
+    has_upstream: bool,
 ) {
     let remote = remote.into();
     let branch = branch_name.into();
-    let log_msg = format!("Pushed changed to '{}'", &remote);
-    thread::spawn(move || match git.push(&remote, &branch) {
+    let log_msg = if has_upstream {
+        format!("Pushed to upstream")
+    } else {
+        format!("Pushed to '{}/{}'", &remote, &branch)
+    };
+    thread::spawn(move || match git.push(&remote, &branch, has_upstream) {
         Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+/// プルの実行
+pub fn exec_pull(git: GitService, sender: Sender<Message>) {
+    let log_msg = format!("Pulled changes from remote branch");
+    thread::spawn(move || match git.pull() {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+/// upstreamの有無の確認を実行する
+pub fn exec_check_upstream(git: GitService, sender: Sender<Message>, operation: Operation) {
+    thread::spawn(move || match git.has_upstream() {
+        Ok(res) => sender.send(Message::ConfirmUpstream {
+            has_upstream: res.is_some(),
+            operation,
+        }),
         Err(e) => sender.send(Message::GitFailed(e)),
     });
 }
