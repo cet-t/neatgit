@@ -73,6 +73,7 @@ fn handle_global_evnet(event: &KeyEvent) -> Option<Message> {
         KeyCode::Char('q') => Some(Message::Quit),
         KeyCode::Char('F') => Some(Message::Fetch),
         KeyCode::Char('P') => Some(Message::PreparePush),
+        KeyCode::Char('L') => Some(Message::PreparePull),
         KeyCode::Char('R') => Some(Message::Reload),
         KeyCode::Char(':') => Some(Message::OpenCommandPalette),
         KeyCode::Char('?') => Some(Message::OpenHelpDialog), // ヘルプ/コマンドパレット

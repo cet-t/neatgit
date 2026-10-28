@@ -70,9 +70,21 @@ impl GitService {
     // Gitで使える機能は以下に追加する
 
     /// pullコマンドを実行しGitの状態を返す
-    pub fn pull(&self) -> Result<RepositoryState> {
-        command::pull(&self.root_path)?;
-        self.load_repository_state()
+    pub fn pull(&self) -> Result<ServiceResult> {
+        let output = command::pull(&self.root_path)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// UpStreamを持つか判定
+    pub fn has_upstream(&self) -> Result<Option<String>> {
+        let output = command::check_upstream(&self.root_path)?;
+        Ok(if output.status.success() {
+            let upstream = String::from_utf8_lossy(&output.stdout).to_string();
+            Some(upstream)
+        } else {
+            None
+        })
     }
 
     // fetch

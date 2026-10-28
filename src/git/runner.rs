@@ -193,3 +193,22 @@ pub fn exec_push(
         Err(e) => sender.send(Message::GitFailed(e)),
     });
 }
+
+/// プルの実行
+pub fn exec_pull(git: GitService, sender: Sender<Message>) {
+    let log_msg = format!("Pulled changes from remote branch");
+    thread::spawn(move || match git.pull() {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+/// upstreamの有無の確認を実行する
+pub fn exec_check_upstream(git: GitService, sender: Sender<Message>) {
+    thread::spawn(move || match git.has_upstream() {
+        Ok(res) => sender.send(Message::ConfirmUpstream {
+            has_upstream: res.is_some(),
+        }),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
