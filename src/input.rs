@@ -161,7 +161,7 @@ fn handle_branch_merge_dialog_event(event: &KeyEvent, state: &BranchMergeDialogS
 /// プッシュ確認ダイアログのキーバインドを定義
 fn handle_push_confirm_dialog_event(event: &KeyEvent, _state: &PushConfirmDialogState) -> Message {
     match event.code {
-        KeyCode::Enter => Message::Push,
+        KeyCode::Enter => Message::PushConfrimDialogAccepted,
         _ => Message::None,
     }
 }

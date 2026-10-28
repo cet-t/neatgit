@@ -91,8 +91,6 @@ pub enum Message {
     OpenMergeDialog,
     /// プッシュ時のリモート選択ダイアログを開く
     OpenSelectRemoteDialog,
-    /// プッシュ時の確認ダイアログを開く
-    OpenPushConfirmDialog,
     /// 汎用の確認ダイアログを開く
     OpenConfirmDialog,
     /// 現在のダイアログを閉じる
@@ -107,6 +105,8 @@ pub enum Message {
     UpdateTextArea(KeyEvent),
     /// 確認画面にて受理された
     ConfrimDialogAccepted,
+    /// Push確認画面にて受理された
+    PushConfrimDialogAccepted,
 
     // ──────────────────────────────
     // Git 操作
@@ -118,9 +118,16 @@ pub enum Message {
     /// pullの準備
     PreparePull,
     /// Upstreamの確認
-    ConfirmUpstream { has_upstream: bool },
+    ConfirmUpstream {
+        has_upstream: bool,
+        operation: Operation,
+    },
     /// `git push` を実行する
-    Push,
+    Push {
+        remote: String,
+        branch_name: String,
+        has_upstream: bool,
+    },
     /// プッシュの準備
     PreparePush,
     /// 選択中のブランチを現在のブランチへマージする
@@ -168,6 +175,7 @@ pub enum Message {
 }
 
 /// 確認の必要なオペレーション
+#[derive(Debug)]
 pub enum Operation {
     Push,
     Pull,

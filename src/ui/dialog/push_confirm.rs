@@ -23,19 +23,24 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
             Layout::vertical([Constraint::Length(5), Constraint::Length(1)]).areas(inner);
 
         let msg = Paragraph::new(vec![
-            Line::from(Span::from(format!("  Push Branch: {}", &state.branch_name)).white()),
-            Line::from(Span::from(format!("  Remote:      {}", &state.remote)).white()),
+            Line::from(Span::from(" The current branch has no upstream.").white()),
             Line::from(""),
-            Line::from("  Are you sure you want to push?").white(),
+            Line::from(Span::from(format!(
+                " Push the branch to '{}' and",
+                &state.remote
+            )))
+            .white(),
+            Line::from(Span::from(format!(" set it as the upstream?"))).white(),
         ]);
 
         // 操作ガイド
         let guide = Paragraph::new(Line::from(vec![
-            Span::from("  OK: ").white(),
+            Span::from(" OK: ").white(),
             Span::from("Enter").green(),
             Span::from(" | Cancel: ").white(),
             Span::from("ESC").green(),
-        ]));
+        ]))
+        .alignment(ratatui::layout::HorizontalAlignment::Center);
 
         // 描画処理
         frame.render_widget(Clear, center);

@@ -4,7 +4,7 @@ use std::{sync::mpsc::Sender, thread};
 
 use crate::{
     git::{model::MergeOption, service::GitService},
-    message::Message,
+    message::{Message, Operation},
 };
 
 ///  GitRepositoryの更新処理
@@ -184,11 +184,12 @@ pub fn exec_push(
     sender: Sender<Message>,
     remote: impl Into<String>,
     branch_name: impl Into<String>,
+    has_upstream: bool,
 ) {
     let remote = remote.into();
     let branch = branch_name.into();
     let log_msg = format!("Pushed changed to '{}'", &remote);
-    thread::spawn(move || match git.push(&remote, &branch) {
+    thread::spawn(move || match git.push(&remote, &branch, has_upstream) {
         Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
         Err(e) => sender.send(Message::GitFailed(e)),
     });
@@ -204,10 +205,11 @@ pub fn exec_pull(git: GitService, sender: Sender<Message>) {
 }
 
 /// upstreamの有無の確認を実行する
-pub fn exec_check_upstream(git: GitService, sender: Sender<Message>) {
+pub fn exec_check_upstream(git: GitService, sender: Sender<Message>, operation: Operation) {
     thread::spawn(move || match git.has_upstream() {
         Ok(res) => sender.send(Message::ConfirmUpstream {
             has_upstream: res.is_some(),
+            operation,
         }),
         Err(e) => sender.send(Message::GitFailed(e)),
     });

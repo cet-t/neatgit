@@ -290,6 +290,7 @@ impl BranchDeleteOption {
 pub struct PushConfirmDialogState {
     pub remote: String,
     pub branch_name: String,
+    pub on_confirm: Message,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
