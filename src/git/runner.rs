@@ -80,6 +80,30 @@ pub fn exec_toggle_hunk_stage(
         };
     });
 }
+
+/// hunkごとのdicardを実行
+pub fn exec_discard_hunk(
+    git: GitService,
+    sender: Sender<Message>,
+    file_name: String,
+    patch: String,
+) {
+    let log_msg = format!("Dicard hunk in '{}'", file_name);
+    thread::spawn(move || match git.discard_hunk(&patch) {
+        Ok(st) => sender.send(Message::GitFinished(st, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+/// fileごとのdicardを実行
+pub fn exec_discard_file(git: GitService, sender: Sender<Message>, file: String) {
+    let log_msg = format!("Dicard changes in '{}'", &file);
+    thread::spawn(move || match git.discard_file(&file) {
+        Ok(st) => sender.send(Message::GitFinished(st, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
 pub fn exec_stage_file(git: GitService, sender: Sender<Message>, file: impl Into<String>) {
     let file = file.into();
     let log_msg = format!("Staged {}", &file);

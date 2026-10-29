@@ -248,6 +248,7 @@ fn handle_file_screen_event(
             KeyCode::Enter => Message::FileSelected,
             KeyCode::Char('u') => Message::ToggleStage,
             KeyCode::Char('C') => Message::OpenCommitDialog,
+            KeyCode::Char('!') => Message::PrepareDiscardFile,
             _ => Message::None,
         },
         FileScreenFocus::StagedHunks => match event.code {
@@ -280,6 +281,7 @@ fn handle_file_screen_event(
                     Message::None
                 }
             }
+            KeyCode::Char('!') => Message::PrepareDiscardHunk,
             _ => Message::None,
         },
     }

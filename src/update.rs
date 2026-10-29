@@ -75,6 +75,10 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::RepositoryFetched(state) => fetch_repository_state(state, app),
         Message::ConfrimDialogAccepted => handle_confirm_dialog_accepted(app),
         Message::PushConfrimDialogAccepted => handle_push_confirm_dialog_accepted(app),
+        Message::PrepareDiscardHunk => prepare_dicard_hunk(app),
+        Message::DiscardHunkChanges { file, patch } => discard_hunk(app, file, patch),
+        Message::PrepareDiscardFile => prepare_discard_file(app),
+        Message::DiscardChanges { file } => discard_file(app, file),
         Message::Push {
             remote,
             branch_name,
@@ -1319,6 +1323,100 @@ fn pull(app: &mut Application) -> Result<()> {
             .set_active_process(&format!("Pulling..."));
 
         runner::exec_pull(app.git_service.clone(), app.sender.clone());
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+    }
+    Ok(())
+}
+
+fn open_confirm_dialog(app: &mut Application, message: String, on_confirm: Message) -> Result<()> {
+    app.app_state.ui_state.dialog = Some(Dialog::Confirm(ConfirmDialogState {
+        message,
+        on_confirm,
+    }));
+    Ok(())
+}
+
+fn prepare_dicard_hunk(app: &mut Application) -> Result<()> {
+    let file_index = app
+        .app_state
+        .ui_state
+        .file_screen_state
+        .file_select
+        .selected_index;
+    let file_path = &app
+        .app_state
+        .repo_state
+        .files
+        .get(file_index)
+        .ok_or_eyre("failed get selected file")?
+        .path;
+    let select_view = {
+        let state = &app.app_state.ui_state.file_screen_state;
+        state
+            .unstaged_view
+            .iter()
+            .find(|f| f.matches_path(file_path))
+            .ok_or_eyre("faild search unstaged file by file path")?
+    };
+    let index = app
+        .app_state
+        .ui_state
+        .file_screen_state
+        .unstaged_cursor
+        .selected_index;
+    let patch = create_hunk_patch(
+        &select_view,
+        select_view
+            .get_selected_hunk(index)
+            .ok_or_eyre("failed get selected hunk index")?,
+    );
+    let message = "Discard changes in this hunk?".to_string();
+    let on_confirm = Message::DiscardHunkChanges {
+        file: file_path.to_string_lossy().to_string(),
+        patch,
+    };
+    open_confirm_dialog(app, message, on_confirm)?;
+    Ok(())
+}
+
+fn discard_hunk(app: &mut Application, file: String, patch: String) -> Result<()> {
+    if !app.app_state.ui_state.has_process() {
+        runner::exec_discard_hunk(app.git_service.clone(), app.sender.clone(), file, patch);
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+    }
+    Ok(())
+}
+
+fn prepare_discard_file(app: &mut Application) -> Result<()> {
+    let files = &app.app_state.repo_state.files;
+    let state = &app.app_state.ui_state.file_screen_state;
+    let file = files
+        .get(state.file_select.selected_index)
+        .ok_or_eyre("failed get selected file")?;
+    // worktreeの状態が変更と削除のみ対象とする
+    if file.worktree_status == FileStatus::Modified || file.worktree_status == FileStatus::Deleted {
+        let path = file.path.to_string_lossy().to_string();
+        let message = format!("Dicard changes to '{}'", &path);
+        let on_confirm = Message::DiscardChanges { file: path };
+        open_confirm_dialog(app, message, on_confirm)?;
+    } else {
+        app.app_state.ui_state.add_log(
+            format!("Cannot discard changes: the selected file has no worktree changes."),
+            OperationLogKind::Alert,
+        );
+    }
+    Ok(())
+}
+
+fn discard_file(app: &mut Application, file: String) -> Result<()> {
+    if !app.app_state.ui_state.has_process() {
+        runner::exec_discard_file(app.git_service.clone(), app.sender.clone(), file);
     } else {
         app.app_state
             .ui_state
