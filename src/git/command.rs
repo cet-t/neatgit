@@ -184,6 +184,34 @@ pub fn apply_cached_patch(path: &Path, patch: &str, reverse: bool) -> Result<Out
     Ok(output)
 }
 
+/// Discard用のパッチを当てるためのコマンド
+pub fn apply_discard_patch(path: &Path, patch: &str) -> Result<Output> {
+    let args = &["apply", "-R"];
+    let mut child = Command::new("git")
+        .args(args)
+        .current_dir(path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .as_mut()
+        .ok_or_eyre("failed to open git stdin")?
+        .write_all(patch.as_bytes())?;
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("{}", stderr.trim());
+    }
+    Ok(output)
+}
+
+/// ファイルのworktreeからのリストア
+pub fn restore_worktree(path: &Path, file: &str) -> Result<Output> {
+    git_output(path, &["restore", "--worktree", file])
+}
+
 /// ファイルのindexへのadd
 pub fn add_file(path: &Path, file: &str) -> Result<Output> {
     git_output(path, &["add", file])

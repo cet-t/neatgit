@@ -169,6 +169,20 @@ impl GitService {
         let repo_state = self.load_repository_state()?;
         Ok(ServiceResult { repo_state, output })
     }
+
+    /// hunkのworktreeへの変更を破棄する
+    pub fn discard_hunk(&self, patch: &str) -> Result<ServiceResult> {
+        let output = command::apply_discard_patch(&self.root_path, patch)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// ファイル単位でworktreeの変更を破棄する
+    pub fn discard_file(&self, file: &str) -> Result<ServiceResult> {
+        let output = command::restore_worktree(&self.root_path, file)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
 }
 
 #[derive(Debug)]
