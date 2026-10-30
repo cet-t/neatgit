@@ -17,7 +17,9 @@ use ratatui_textarea::TextArea;
 use crate::{
     app::Application,
     git::{
-        model::{Commit, CommitDetail, DiffFile, FileStatus, MergeOption, RepositoryState},
+        model::{
+            Commit, CommitDetail, DiffFile, FileStatus, MergeOption, RepositoryState, ResetMode,
+        },
         patch::create_hunk_patch,
         runner,
         service::ServiceResult,
@@ -29,7 +31,8 @@ use crate::{
             BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
             BranchMergeDialogState, CommandDialogState, CommitDialogState, ConfirmDialogState,
             Dialog, DiffFileView, FileScreenFocus, HunkMeta, Mode, OperationLogKind,
-            PendingHunkFocus, PushConfirmDialogState, RepositorySummary, Screen, ScreenState,
+            PendingHunkFocus, PushConfirmDialogState, RepositorySummary, ResetConfirmDialogState,
+            Screen, ScreenState,
         },
     },
 };
@@ -93,6 +96,8 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
             operation,
         } => confirm_upstream(app, has_upstream, operation),
         Message::Pull => pull(app),
+        Message::PrepareReset => prepare_reset(app),
+        Message::Reset => reset(app),
         Message::Tick => on_tick(app),
         _ => Ok(()),
     }
@@ -420,6 +425,9 @@ fn select_next(app: &mut Application) -> Result<()> {
             Dialog::BranchMerge(state) => {
                 state.selected_option.select_next(3);
             }
+            Dialog::ResetConfirm(state) => {
+                state.mode.select_next(3);
+            }
             _ => {}
         };
     } else {
@@ -543,6 +551,9 @@ fn select_prev(app: &mut Application) -> Result<()> {
         match dialog {
             Dialog::BranchMerge(state) => {
                 state.selected_option.select_prev();
+            }
+            Dialog::ResetConfirm(state) => {
+                state.mode.select_prev();
             }
             _ => {}
         };
@@ -1423,6 +1434,53 @@ fn discard_file(app: &mut Application, file: String) -> Result<()> {
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
     Ok(())
+}
+
+fn prepare_reset(app: &mut Application) -> Result<()> {
+    let index = app
+        .app_state
+        .ui_state
+        .log_screen_state
+        .selection
+        .selected_index;
+    let commits = &app.app_state.repo_state.commits;
+    let commit = commits.get(index).ok_or_eyre("failed get target commit")?;
+    app.app_state.ui_state.dialog = Some(Dialog::ResetConfirm(ResetConfirmDialogState::new(
+        &commit.hash,
+        &commit.message,
+    )));
+    Ok(())
+}
+
+fn reset(app: &mut Application) -> Result<()> {
+    // リセット
+    if let Some(Dialog::ResetConfirm(state)) = &app.app_state.ui_state.dialog {
+        let mode = match state.mode.selected_index {
+            0 => ResetMode::Mixed,
+            1 => ResetMode::Soft,
+            2 => ResetMode::Hard,
+            _ => ResetMode::Mixed,
+        };
+        if !app.app_state.ui_state.has_process() {
+            runner::exec_reset_commit(
+                app.git_service.clone(),
+                app.sender.clone(),
+                state.target_commit_hash.clone(),
+                mode,
+            );
+        } else {
+            show_has_process_alert(app);
+        }
+    }
+    // 確認画面を閉じる
+    app.app_state.ui_state.dialog = None;
+    Ok(())
+}
+
+fn show_has_process_alert(app: &mut Application) {
+    app.app_state
+        .ui_state
+        .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
 }
 
 #[cfg(test)]

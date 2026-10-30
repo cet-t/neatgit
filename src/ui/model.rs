@@ -293,6 +293,23 @@ pub struct PushConfirmDialogState {
     pub on_confirm: Message,
 }
 
+#[derive(Debug)]
+pub struct ResetConfirmDialogState {
+    pub target_commit_hash: String,
+    pub target_commit_message: String,
+    pub mode: ListSelection,
+}
+
+impl ResetConfirmDialogState {
+    pub fn new(commit_hash: &str, commit_message: &str) -> Self {
+        Self {
+            target_commit_hash: commit_hash.to_string(),
+            target_commit_message: commit_message.to_string(),
+            mode: ListSelection::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BranchDeleteDialogState {
     pub branch_name: String,
@@ -359,6 +376,7 @@ pub enum Dialog {
     BranchMerge(BranchMergeDialogState),
     Confirm(ConfirmDialogState),
     PushConfirm(PushConfirmDialogState),
+    ResetConfirm(ResetConfirmDialogState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

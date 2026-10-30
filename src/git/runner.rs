@@ -3,7 +3,10 @@
 use std::{sync::mpsc::Sender, thread};
 
 use crate::{
-    git::{model::MergeOption, service::GitService},
+    git::{
+        model::{MergeOption, ResetMode},
+        service::GitService,
+    },
     message::{Message, Operation},
 };
 
@@ -239,6 +242,27 @@ pub fn exec_check_upstream(git: GitService, sender: Sender<Message>, operation: 
             has_upstream: res.is_some(),
             operation,
         }),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+pub fn exec_reset_commit(
+    git: GitService,
+    sender: Sender<Message>,
+    target_commit_hash: String,
+    mode: ResetMode,
+) {
+    let mode_str = match mode {
+        ResetMode::Mixed => "--mixed",
+        ResetMode::Soft => "--soft",
+        ResetMode::Hard => "--hard",
+    };
+    let log_msg = format!(
+        "Reset current branch to '{}' using {}",
+        &target_commit_hash, mode_str
+    );
+    thread::spawn(move || match git.reset_commit(&target_commit_hash, mode) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
         Err(e) => sender.send(Message::GitFailed(e)),
     });
 }

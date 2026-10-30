@@ -176,3 +176,11 @@ pub enum OperationState {
     Rebase,
     CherryPick,
 }
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ResetMode {
+    #[default]
+    Mixed,
+    Soft,
+    Hard,
+}

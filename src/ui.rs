@@ -60,4 +60,5 @@ pub fn render(frame: &mut Frame, app: &Application) {
     dialog::branch_merge::render(frame, app, frame.area());
     dialog::confirm::render(frame, app, frame.area());
     dialog::push_confirm::render(frame, app, frame.area());
+    dialog::reset_confirm::render(frame, app, frame.area());
 }
