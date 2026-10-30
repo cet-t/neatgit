@@ -17,7 +17,9 @@ use ratatui_textarea::TextArea;
 use crate::{
     app::Application,
     git::{
-        model::{Commit, CommitDetail, DiffFile, FileStatus, MergeOption, RepositoryState},
+        model::{
+            Commit, CommitDetail, DiffFile, FileStatus, MergeOption, RepositoryState, ResetMode,
+        },
         patch::create_hunk_patch,
         runner,
         service::ServiceResult,
@@ -29,7 +31,8 @@ use crate::{
             BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
             BranchMergeDialogState, CommandDialogState, CommitDialogState, ConfirmDialogState,
             Dialog, DiffFileView, FileScreenFocus, HunkMeta, Mode, OperationLogKind,
-            PendingHunkFocus, PushConfirmDialogState, RepositorySummary, Screen, ScreenState,
+            PendingHunkFocus, PushConfirmDialogState, RepositorySummary, ResetConfirmDialogState,
+            Screen, ScreenState,
         },
     },
 };
@@ -75,6 +78,10 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::RepositoryFetched(state) => fetch_repository_state(state, app),
         Message::ConfrimDialogAccepted => handle_confirm_dialog_accepted(app),
         Message::PushConfrimDialogAccepted => handle_push_confirm_dialog_accepted(app),
+        Message::PrepareDiscardHunk => prepare_dicard_hunk(app),
+        Message::DiscardHunkChanges { file, patch } => discard_hunk(app, file, patch),
+        Message::PrepareDiscardFile => prepare_discard_file(app),
+        Message::DiscardChanges { file } => discard_file(app, file),
         Message::Push {
             remote,
             branch_name,
@@ -89,6 +96,8 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
             operation,
         } => confirm_upstream(app, has_upstream, operation),
         Message::Pull => pull(app),
+        Message::PrepareReset => prepare_reset(app),
+        Message::Reset => reset(app),
         Message::Tick => on_tick(app),
         _ => Ok(()),
     }
@@ -416,6 +425,9 @@ fn select_next(app: &mut Application) -> Result<()> {
             Dialog::BranchMerge(state) => {
                 state.selected_option.select_next(3);
             }
+            Dialog::ResetConfirm(state) => {
+                state.mode.select_next(3);
+            }
             _ => {}
         };
     } else {
@@ -539,6 +551,9 @@ fn select_prev(app: &mut Application) -> Result<()> {
         match dialog {
             Dialog::BranchMerge(state) => {
                 state.selected_option.select_prev();
+            }
+            Dialog::ResetConfirm(state) => {
+                state.mode.select_prev();
             }
             _ => {}
         };
@@ -1325,6 +1340,147 @@ fn pull(app: &mut Application) -> Result<()> {
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
     Ok(())
+}
+
+fn open_confirm_dialog(app: &mut Application, message: String, on_confirm: Message) -> Result<()> {
+    app.app_state.ui_state.dialog = Some(Dialog::Confirm(ConfirmDialogState {
+        message,
+        on_confirm,
+    }));
+    Ok(())
+}
+
+fn prepare_dicard_hunk(app: &mut Application) -> Result<()> {
+    let file_index = app
+        .app_state
+        .ui_state
+        .file_screen_state
+        .file_select
+        .selected_index;
+    let file_path = &app
+        .app_state
+        .repo_state
+        .files
+        .get(file_index)
+        .ok_or_eyre("failed get selected file")?
+        .path;
+    let select_view = {
+        let state = &app.app_state.ui_state.file_screen_state;
+        state
+            .unstaged_view
+            .iter()
+            .find(|f| f.matches_path(file_path))
+            .ok_or_eyre("faild search unstaged file by file path")?
+    };
+    let index = app
+        .app_state
+        .ui_state
+        .file_screen_state
+        .unstaged_cursor
+        .selected_index;
+    let patch = create_hunk_patch(
+        &select_view,
+        select_view
+            .get_selected_hunk(index)
+            .ok_or_eyre("failed get selected hunk index")?,
+    );
+    let message = "Discard changes in this hunk?".to_string();
+    let on_confirm = Message::DiscardHunkChanges {
+        file: file_path.to_string_lossy().to_string(),
+        patch,
+    };
+    open_confirm_dialog(app, message, on_confirm)?;
+    Ok(())
+}
+
+fn discard_hunk(app: &mut Application, file: String, patch: String) -> Result<()> {
+    if !app.app_state.ui_state.has_process() {
+        runner::exec_discard_hunk(app.git_service.clone(), app.sender.clone(), file, patch);
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+    }
+    Ok(())
+}
+
+fn prepare_discard_file(app: &mut Application) -> Result<()> {
+    let files = &app.app_state.repo_state.files;
+    let state = &app.app_state.ui_state.file_screen_state;
+    let file = files
+        .get(state.file_select.selected_index)
+        .ok_or_eyre("failed get selected file")?;
+    // worktreeの状態が変更と削除のみ対象とする
+    if file.worktree_status == FileStatus::Modified || file.worktree_status == FileStatus::Deleted {
+        let path = file.path.to_string_lossy().to_string();
+        let message = format!("Dicard changes to '{}'", &path);
+        let on_confirm = Message::DiscardChanges { file: path };
+        open_confirm_dialog(app, message, on_confirm)?;
+    } else {
+        app.app_state.ui_state.add_log(
+            format!("Cannot discard changes: the selected file has no worktree changes."),
+            OperationLogKind::Alert,
+        );
+    }
+    Ok(())
+}
+
+fn discard_file(app: &mut Application, file: String) -> Result<()> {
+    if !app.app_state.ui_state.has_process() {
+        runner::exec_discard_file(app.git_service.clone(), app.sender.clone(), file);
+    } else {
+        app.app_state
+            .ui_state
+            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+    }
+    Ok(())
+}
+
+fn prepare_reset(app: &mut Application) -> Result<()> {
+    let index = app
+        .app_state
+        .ui_state
+        .log_screen_state
+        .selection
+        .selected_index;
+    let commits = &app.app_state.repo_state.commits;
+    let commit = commits.get(index).ok_or_eyre("failed get target commit")?;
+    app.app_state.ui_state.dialog = Some(Dialog::ResetConfirm(ResetConfirmDialogState::new(
+        &commit.hash,
+        &commit.message,
+    )));
+    Ok(())
+}
+
+fn reset(app: &mut Application) -> Result<()> {
+    // リセット
+    if let Some(Dialog::ResetConfirm(state)) = &app.app_state.ui_state.dialog {
+        let mode = match state.mode.selected_index {
+            0 => ResetMode::Mixed,
+            1 => ResetMode::Soft,
+            2 => ResetMode::Hard,
+            _ => ResetMode::Mixed,
+        };
+        if !app.app_state.ui_state.has_process() {
+            runner::exec_reset_commit(
+                app.git_service.clone(),
+                app.sender.clone(),
+                state.target_commit_hash.clone(),
+                mode,
+            );
+        } else {
+            show_has_process_alert(app);
+        }
+    }
+    // 確認画面を閉じる
+    app.app_state.ui_state.dialog = None;
+    Ok(())
+}
+
+fn show_has_process_alert(app: &mut Application) {
+    app.app_state
+        .ui_state
+        .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
 }
 
 #[cfg(test)]

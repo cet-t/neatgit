@@ -8,7 +8,7 @@ use std::{
 
 use color_eyre::eyre::{Ok, OptionExt, Result, bail};
 
-use crate::git::model::MergeOption;
+use crate::git::model::{MergeOption, ResetMode};
 
 // NOTE
 // このコマンドはgitコマンドしか使わないのでgit用に抽象化を検討する
@@ -184,6 +184,34 @@ pub fn apply_cached_patch(path: &Path, patch: &str, reverse: bool) -> Result<Out
     Ok(output)
 }
 
+/// Discard用のパッチを当てるためのコマンド
+pub fn apply_discard_patch(path: &Path, patch: &str) -> Result<Output> {
+    let args = &["apply", "-R"];
+    let mut child = Command::new("git")
+        .args(args)
+        .current_dir(path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .as_mut()
+        .ok_or_eyre("failed to open git stdin")?
+        .write_all(patch.as_bytes())?;
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("{}", stderr.trim());
+    }
+    Ok(output)
+}
+
+/// ファイルのworktreeからのリストア
+pub fn restore_worktree(path: &Path, file: &str) -> Result<Output> {
+    git_output(path, &["restore", "--worktree", file])
+}
+
 /// ファイルのindexへのadd
 pub fn add_file(path: &Path, file: &str) -> Result<Output> {
     git_output(path, &["add", file])
@@ -279,6 +307,16 @@ pub fn resolve_git_path(repo_path: &Path, path: &str) -> Result<PathBuf> {
     let path = String::from_utf8(output.stdout)?.trim_end().to_owned();
 
     Ok(PathBuf::from(path))
+}
+
+/// コミットのリセット
+pub fn reset(repo_path: &Path, target_commit_hash: &str, mode: ResetMode) -> Result<Output> {
+    let args = match mode {
+        ResetMode::Mixed => &["reset", "--mixed", target_commit_hash],
+        ResetMode::Soft => &["reset", "--soft", target_commit_hash],
+        ResetMode::Hard => &["reset", "--hard", target_commit_hash],
+    };
+    git_output(repo_path, args)
 }
 
 #[cfg(test)]

@@ -130,6 +130,10 @@ pub enum Message {
     },
     /// プッシュの準備
     PreparePush,
+    /// リセット
+    Reset,
+    /// リセットの準備
+    PrepareReset,
     /// 選択中のブランチを現在のブランチへマージする
     Merge(String),
     /// ステージされた変更をコミットする（コミットメッセージ付き）
@@ -148,8 +152,14 @@ pub enum Message {
     ///
     /// unstage: true / stage: false
     ToggleStage,
+    /// Hunkごとの変更を破棄する
+    DiscardHunkChanges { file: String, patch: String },
+    /// Hunkごとの変更を破棄の準備
+    PrepareDiscardHunk,
     /// 変更を破棄する（`git restore`）
-    DiscardChanges,
+    DiscardChanges { file: String },
+    /// fileごとの変更を破棄の準備
+    PrepareDiscardFile,
     /// スタッシュを保存する（`git stash save`）
     StashSave,
     /// 変更をスタッシュする（`git stash push`）

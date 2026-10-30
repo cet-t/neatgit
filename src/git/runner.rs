@@ -3,7 +3,10 @@
 use std::{sync::mpsc::Sender, thread};
 
 use crate::{
-    git::{model::MergeOption, service::GitService},
+    git::{
+        model::{MergeOption, ResetMode},
+        service::GitService,
+    },
     message::{Message, Operation},
 };
 
@@ -80,6 +83,30 @@ pub fn exec_toggle_hunk_stage(
         };
     });
 }
+
+/// hunkごとのdicardを実行
+pub fn exec_discard_hunk(
+    git: GitService,
+    sender: Sender<Message>,
+    file_name: String,
+    patch: String,
+) {
+    let log_msg = format!("Dicard hunk in '{}'", file_name);
+    thread::spawn(move || match git.discard_hunk(&patch) {
+        Ok(st) => sender.send(Message::GitFinished(st, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+/// fileごとのdicardを実行
+pub fn exec_discard_file(git: GitService, sender: Sender<Message>, file: String) {
+    let log_msg = format!("Dicard changes in '{}'", &file);
+    thread::spawn(move || match git.discard_file(&file) {
+        Ok(st) => sender.send(Message::GitFinished(st, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
 pub fn exec_stage_file(git: GitService, sender: Sender<Message>, file: impl Into<String>) {
     let file = file.into();
     let log_msg = format!("Staged {}", &file);
@@ -215,6 +242,27 @@ pub fn exec_check_upstream(git: GitService, sender: Sender<Message>, operation: 
             has_upstream: res.is_some(),
             operation,
         }),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+pub fn exec_reset_commit(
+    git: GitService,
+    sender: Sender<Message>,
+    target_commit_hash: String,
+    mode: ResetMode,
+) {
+    let mode_str = match mode {
+        ResetMode::Mixed => "--mixed",
+        ResetMode::Soft => "--soft",
+        ResetMode::Hard => "--hard",
+    };
+    let log_msg = format!(
+        "Reset current branch to '{}' using {}",
+        &target_commit_hash, mode_str
+    );
+    thread::spawn(move || match git.reset_commit(&target_commit_hash, mode) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
         Err(e) => sender.send(Message::GitFailed(e)),
     });
 }

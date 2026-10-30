@@ -5,7 +5,7 @@ use color_eyre::eyre::{Ok, Result};
 
 use crate::git::{
     command, detect,
-    model::{Commit, CommitDetail, DiffFile, MergeOption, RepositoryState},
+    model::{Commit, CommitDetail, DiffFile, MergeOption, RepositoryState, ResetMode},
     parser::{parse_branch, parse_diff, parse_file, parse_log, parse_patch, parse_stash},
 };
 
@@ -166,6 +166,27 @@ impl GitService {
     /// push
     pub fn push(&self, remote: &str, branch: &str, has_upstream: bool) -> Result<ServiceResult> {
         let output = command::push_branch(&self.root_path, remote, branch, has_upstream)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// hunkのworktreeへの変更を破棄する
+    pub fn discard_hunk(&self, patch: &str) -> Result<ServiceResult> {
+        let output = command::apply_discard_patch(&self.root_path, patch)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// ファイル単位でworktreeの変更を破棄する
+    pub fn discard_file(&self, file: &str) -> Result<ServiceResult> {
+        let output = command::restore_worktree(&self.root_path, file)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// 指定したコミットまでリセットする
+    pub fn reset_commit(&self, target_commit_hash: &str, mode: ResetMode) -> Result<ServiceResult> {
+        let output = command::reset(&self.root_path, target_commit_hash, mode)?;
         let repo_state = self.load_repository_state()?;
         Ok(ServiceResult { repo_state, output })
     }

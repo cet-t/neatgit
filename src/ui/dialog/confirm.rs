@@ -4,7 +4,7 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::Stylize,
     text::{Line, Span},
-    widgets::{Block, BorderType, Paragraph, Widget},
+    widgets::{Block, BorderType, Clear, Paragraph, Widget},
 };
 
 use crate::{app::Application, ui::model::Dialog};
@@ -35,6 +35,7 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
         ]));
 
         // 描画処理
+        frame.render_widget(Clear, center);
         block.render(center, frame.buffer_mut());
         msg.render(msg_area, frame.buffer_mut());
         guide.render(guide_area, frame.buffer_mut());
