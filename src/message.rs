@@ -130,6 +130,10 @@ pub enum Message {
     },
     /// プッシュの準備
     PreparePush,
+    /// リセット
+    Reset,
+    /// リセットの準備
+    PrepareReset,
     /// 選択中のブランチを現在のブランチへマージする
     Merge(String),
     /// ステージされた変更をコミットする（コミットメッセージ付き）

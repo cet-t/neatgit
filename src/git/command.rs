@@ -8,7 +8,7 @@ use std::{
 
 use color_eyre::eyre::{Ok, OptionExt, Result, bail};
 
-use crate::git::model::MergeOption;
+use crate::git::model::{MergeOption, ResetMode};
 
 // NOTE
 // このコマンドはgitコマンドしか使わないのでgit用に抽象化を検討する
@@ -307,6 +307,16 @@ pub fn resolve_git_path(repo_path: &Path, path: &str) -> Result<PathBuf> {
     let path = String::from_utf8(output.stdout)?.trim_end().to_owned();
 
     Ok(PathBuf::from(path))
+}
+
+/// コミットのリセット
+pub fn reset(repo_path: &Path, target_commit_hash: &str, mode: ResetMode) -> Result<Output> {
+    let args = match mode {
+        ResetMode::Mixed => &["reset", "--mixed", target_commit_hash],
+        ResetMode::Soft => &["reset", "--soft", target_commit_hash],
+        ResetMode::Hard => &["reset", "--hard", target_commit_hash],
+    };
+    git_output(repo_path, args)
 }
 
 #[cfg(test)]
