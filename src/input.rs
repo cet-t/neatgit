@@ -51,6 +51,7 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
             Dialog::Confirm(_state) => handle_confirm_dialog_event(event),
             Dialog::PushConfirm(state) => handle_push_confirm_dialog_event(event, state),
             Dialog::ResetConfirm(_) => handle_reset_confirm_dialog_event(event),
+            Dialog::RevertConfirmDialog(_) => handle_revert_confirm_dialog_event(event),
         }
     } else {
         // グローバルキーバインド (q, 1~4, ?, :, F, R)
@@ -177,6 +178,15 @@ fn handle_reset_confirm_dialog_event(event: &KeyEvent) -> Message {
     }
 }
 
+fn handle_revert_confirm_dialog_event(event: &KeyEvent) -> Message {
+    match event.code {
+        KeyCode::Down | KeyCode::Char('j') => Message::SelectNext,
+        KeyCode::Up | KeyCode::Char('k') => Message::SelectPrev,
+        KeyCode::Enter => Message::Revert,
+        _ => Message::None,
+    }
+}
+
 /// 確認ダイアログのキーバインドを定義
 fn handle_confirm_dialog_event(event: &KeyEvent) -> Message {
     match event.code {
@@ -195,6 +205,7 @@ fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreen
             KeyCode::Char('k') => Message::SelectPrev,
             KeyCode::Enter => Message::CommitSelected,
             KeyCode::Char('r') => Message::PrepareReset,
+            KeyCode::Char('v') => Message::PrepareRevert,
             _ => Message::None,
         },
         Mode::Detail => match event.code {

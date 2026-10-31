@@ -134,6 +134,10 @@ pub enum Message {
     Reset,
     /// リセットの準備
     PrepareReset,
+    /// Revertの確認ダイアログを準備する
+    PrepareRevert,
+    /// 選択コミットをrevertする
+    Revert,
     /// 選択中のブランチを現在のブランチへマージする
     Merge(String),
     /// ステージされた変更をコミットする（コミットメッセージ付き）

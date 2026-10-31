@@ -61,4 +61,5 @@ pub fn render(frame: &mut Frame, app: &Application) {
     dialog::confirm::render(frame, app, frame.area());
     dialog::push_confirm::render(frame, app, frame.area());
     dialog::reset_confirm::render(frame, app, frame.area());
+    dialog::revert_confirm_dialog::render(frame, app, frame.area());
 }

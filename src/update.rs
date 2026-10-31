@@ -32,6 +32,7 @@ use crate::{
             BranchMergeDialogState, CommandDialogState, CommitDialogState, ConfirmDialogState,
             Dialog, DiffFileView, FileScreenFocus, HunkMeta, Mode, OperationLogKind,
             PendingHunkFocus, PushConfirmDialogState, RepositorySummary, ResetConfirmDialogState,
+            RevertConfirmDialogState,
             Screen, ScreenState,
         },
     },
@@ -98,6 +99,8 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::Pull => pull(app),
         Message::PrepareReset => prepare_reset(app),
         Message::Reset => reset(app),
+        Message::PrepareRevert => prepare_revert(app),
+        Message::Revert => revert(app),
         Message::Tick => on_tick(app),
         _ => Ok(()),
     }
@@ -428,6 +431,9 @@ fn select_next(app: &mut Application) -> Result<()> {
             Dialog::ResetConfirm(state) => {
                 state.mode.select_next(3);
             }
+            Dialog::RevertConfirmDialog(state) if state.is_merge => {
+                state.mainline.select_next(state.parent_count);
+            }
             _ => {}
         };
     } else {
@@ -554,6 +560,9 @@ fn select_prev(app: &mut Application) -> Result<()> {
             }
             Dialog::ResetConfirm(state) => {
                 state.mode.select_prev();
+            }
+            Dialog::RevertConfirmDialog(state) if state.is_merge => {
+                state.mainline.select_prev();
             }
             _ => {}
         };
@@ -1473,6 +1482,33 @@ fn reset(app: &mut Application) -> Result<()> {
         }
     }
     // 確認画面を閉じる
+    app.app_state.ui_state.dialog = None;
+    Ok(())
+}
+
+fn prepare_revert(app: &mut Application) -> Result<()> {
+    let index = app.app_state.ui_state.log_screen_state.selection.selected_index;
+    let commit = app.app_state.repo_state.commits.get(index).ok_or_eyre("failed get target commit")?;
+    app.app_state.ui_state.dialog = Some(Dialog::RevertConfirmDialog(RevertConfirmDialogState {
+        target_commit_hash: commit.hash.clone(),
+        target_commit_message: commit.message.clone(),
+        is_merge: commit.parents.len() > 1,
+        parent_count: commit.parents.len(),
+        parent_hashes: commit.parents.clone(),
+        mainline: Default::default(),
+    }));
+    Ok(())
+}
+
+fn revert(app: &mut Application) -> Result<()> {
+    if let Some(Dialog::RevertConfirmDialog(state)) = &app.app_state.ui_state.dialog {
+        if !app.app_state.ui_state.has_process() {
+            let mainline = state.is_merge.then_some(state.mainline.selected_index + 1);
+            runner::exec_revert_commit(app.git_service.clone(), app.sender.clone(), state.target_commit_hash.clone(), mainline);
+        } else {
+            show_has_process_alert(app);
+        }
+    }
     app.app_state.ui_state.dialog = None;
     Ok(())
 }
