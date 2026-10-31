@@ -300,6 +300,16 @@ pub struct ResetConfirmDialogState {
     pub mode: ListSelection,
 }
 
+#[derive(Debug)]
+pub struct RevertConfirmDialogState {
+    pub target_commit_hash: String,
+    pub target_commit_message: String,
+    pub is_merge: bool,
+    pub parent_count: usize,
+    pub parent_hashes: Vec<String>,
+    pub mainline: ListSelection,
+}
+
 impl ResetConfirmDialogState {
     pub fn new(commit_hash: &str, commit_message: &str) -> Self {
         Self {
@@ -377,6 +387,7 @@ pub enum Dialog {
     Confirm(ConfirmDialogState),
     PushConfirm(PushConfirmDialogState),
     ResetConfirm(ResetConfirmDialogState),
+    RevertConfirmDialog(RevertConfirmDialogState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

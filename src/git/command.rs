@@ -319,6 +319,14 @@ pub fn reset(repo_path: &Path, target_commit_hash: &str, mode: ResetMode) -> Res
     git_output(repo_path, args)
 }
 
+/// コミットをrevertする。mainlineはマージコミットの親番号（1始まり）。
+pub fn revert(repo_path: &Path, target_commit_hash: &str, mainline: Option<usize>) -> Result<Output> {
+    match mainline {
+        Some(parent) => git_output(repo_path, &["revert", "-m", &parent.to_string(), target_commit_hash]),
+        None => git_output(repo_path, &["revert", target_commit_hash]),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
