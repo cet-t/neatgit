@@ -267,7 +267,12 @@ pub fn exec_reset_commit(
     });
 }
 
-pub fn exec_revert_commit(git: GitService, sender: Sender<Message>, target: String, mainline: Option<usize>) {
+pub fn exec_revert_commit(
+    git: GitService,
+    sender: Sender<Message>,
+    target: String,
+    mainline: Option<usize>,
+) {
     let log_msg = format!("Reverted '{}'", target);
     thread::spawn(move || match git.revert_commit(&target, mainline) {
         Ok(state) => sender.send(Message::GitFinished(state, log_msg)),

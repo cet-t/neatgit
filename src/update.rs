@@ -32,8 +32,7 @@ use crate::{
             BranchMergeDialogState, CommandDialogState, CommitDialogState, ConfirmDialogState,
             Dialog, DiffFileView, FileScreenFocus, HunkMeta, Mode, OperationLogKind,
             PendingHunkFocus, PushConfirmDialogState, RepositorySummary, ResetConfirmDialogState,
-            RevertConfirmDialogState,
-            Screen, ScreenState,
+            RevertConfirmDialogState, Screen, ScreenState,
         },
     },
 };
@@ -1487,8 +1486,18 @@ fn reset(app: &mut Application) -> Result<()> {
 }
 
 fn prepare_revert(app: &mut Application) -> Result<()> {
-    let index = app.app_state.ui_state.log_screen_state.selection.selected_index;
-    let commit = app.app_state.repo_state.commits.get(index).ok_or_eyre("failed get target commit")?;
+    let index = app
+        .app_state
+        .ui_state
+        .log_screen_state
+        .selection
+        .selected_index;
+    let commit = app
+        .app_state
+        .repo_state
+        .commits
+        .get(index)
+        .ok_or_eyre("failed get target commit")?;
     app.app_state.ui_state.dialog = Some(Dialog::RevertConfirmDialog(RevertConfirmDialogState {
         target_commit_hash: commit.hash.clone(),
         target_commit_message: commit.message.clone(),
@@ -1504,7 +1513,12 @@ fn revert(app: &mut Application) -> Result<()> {
     if let Some(Dialog::RevertConfirmDialog(state)) = &app.app_state.ui_state.dialog {
         if !app.app_state.ui_state.has_process() {
             let mainline = state.is_merge.then_some(state.mainline.selected_index + 1);
-            runner::exec_revert_commit(app.git_service.clone(), app.sender.clone(), state.target_commit_hash.clone(), mainline);
+            runner::exec_revert_commit(
+                app.git_service.clone(),
+                app.sender.clone(),
+                state.target_commit_hash.clone(),
+                mainline,
+            );
         } else {
             show_has_process_alert(app);
         }

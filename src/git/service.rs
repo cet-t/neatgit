@@ -192,7 +192,11 @@ impl GitService {
     }
 
     /// 指定したコミットをrevertする
-    pub fn revert_commit(&self, target_commit_hash: &str, mainline: Option<usize>) -> Result<ServiceResult> {
+    pub fn revert_commit(
+        &self,
+        target_commit_hash: &str,
+        mainline: Option<usize>,
+    ) -> Result<ServiceResult> {
         let output = command::revert(&self.root_path, target_commit_hash, mainline)?;
         let repo_state = self.load_repository_state()?;
         Ok(ServiceResult { repo_state, output })
