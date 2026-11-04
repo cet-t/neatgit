@@ -10,10 +10,6 @@ use std::fs;
 
 use color_eyre::eyre::{OptionExt, Result, bail};
 use crossterm::event::KeyEvent;
-use ratatui::{
-    style::Stylize,
-    widgets::{Block, BorderType},
-};
 use ratatui_textarea::TextArea;
 
 use crate::{
@@ -440,22 +436,12 @@ fn open_commit_dialog(app: &mut Application, operation: Operation) -> Result<()>
     } else {
         None
     };
-    let mut textarea = if let Some(msg) = message {
+    let textarea = if let Some(msg) = message {
         TextArea::from(msg.lines())
     } else {
         TextArea::default()
     };
     let state = CommitDialogState { operation };
-    textarea.set_block(
-        Block::bordered()
-            .cyan()
-            .border_type(BorderType::Rounded)
-            .title(match operation {
-                Operation::Commit => " Commit Message",
-                Operation::Amend => " Edit Commit Message ",
-                _ => "",
-            }),
-    );
     app.app_state.ui_state.dialog = Some(Dialog::Commit { state, textarea });
     Ok(())
 }
