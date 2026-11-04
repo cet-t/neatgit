@@ -1,6 +1,6 @@
 //! GitRunner層: Git処理をワーカースレッドで実行し、Messageを送信する責務を負う
 
-use std::{sync::mpsc::Sender, thread};
+use std::{path::PathBuf, sync::mpsc::Sender, thread};
 
 use crate::{
     git::{
@@ -265,4 +265,41 @@ pub fn exec_reset_commit(
         Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
         Err(e) => sender.send(Message::GitFailed(e)),
     });
+}
+
+pub fn exec_revert_commit(
+    git: GitService,
+    sender: Sender<Message>,
+    target: String,
+    mainline: Option<usize>,
+) {
+    let log_msg = format!("Reverted '{}'", target);
+    thread::spawn(move || match git.revert_commit(&target, mainline) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+pub fn exec_amend_commit(git: GitService, sender: Sender<Message>, message: String) {
+    let log_msg = format!("edit commit message");
+    thread::spawn(move || match git.amend_commit(&message) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+pub fn exec_interactive_rebase(
+    git: GitService,
+    sender: Sender<Message>,
+    todo_path: PathBuf,
+    reword_path: PathBuf,
+    rebase_depth: usize,
+) {
+    let log_msg = format!("interactive rebase for reword");
+    thread::spawn(
+        move || match git.interactive_rebase(&todo_path, &reword_path, rebase_depth) {
+            Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+            Err(e) => sender.send(Message::GitFailed(e)),
+        },
+    );
 }

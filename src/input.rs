@@ -3,7 +3,7 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui_textarea::TextArea;
 
 use crate::{
-    message::Message,
+    message::{Message, Operation},
     ui::model::{
         BranchCreateDialogState, BranchDeleteDialogState, BranchMergeDialogState,
         CommandDialogState, CommitDialogState, Dialog, FileScreenFocus, Mode,
@@ -51,6 +51,7 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
             Dialog::Confirm(_state) => handle_confirm_dialog_event(event),
             Dialog::PushConfirm(state) => handle_push_confirm_dialog_event(event, state),
             Dialog::ResetConfirm(_) => handle_reset_confirm_dialog_event(event),
+            Dialog::RevertConfirmDialog(_) => handle_revert_confirm_dialog_event(event),
         }
     } else {
         // グローバルキーバインド (q, 1~4, ?, :, F, R)
@@ -102,13 +103,17 @@ fn handle_command_palette_event(_event: &KeyEvent, _dialog: &CommandDialogState)
 /// Commit Dialogのキーバインドを定義
 fn handle_commit_dialog_event(
     event: &KeyEvent,
-    _dialog: &CommitDialogState,
+    state: &CommitDialogState,
     textarea: &TextArea,
 ) -> Message {
     match event.code {
         KeyCode::Char('s') => {
             if event.modifiers.contains(KeyModifiers::CONTROL) {
-                Message::Commit(textarea.lines().join("\n")) // Ctl + sでコミット実行
+                match state.operation {
+                    Operation::Commit => Message::Commit(textarea.lines().join("\n")),
+                    Operation::Amend => Message::Amend(textarea.lines().join("\n")),
+                    _ => Message::None,
+                }
             } else {
                 Message::UpdateTextArea(*event)
             }
@@ -177,6 +182,15 @@ fn handle_reset_confirm_dialog_event(event: &KeyEvent) -> Message {
     }
 }
 
+fn handle_revert_confirm_dialog_event(event: &KeyEvent) -> Message {
+    match event.code {
+        KeyCode::Down | KeyCode::Char('j') => Message::SelectNext,
+        KeyCode::Up | KeyCode::Char('k') => Message::SelectPrev,
+        KeyCode::Enter => Message::Revert,
+        _ => Message::None,
+    }
+}
+
 /// 確認ダイアログのキーバインドを定義
 fn handle_confirm_dialog_event(event: &KeyEvent) -> Message {
     match event.code {
@@ -195,6 +209,8 @@ fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreen
             KeyCode::Char('k') => Message::SelectPrev,
             KeyCode::Enter => Message::CommitSelected,
             KeyCode::Char('r') => Message::PrepareReset,
+            KeyCode::Char('v') => Message::PrepareRevert,
+            KeyCode::Char('e') => Message::OpenCommitDialog(Operation::Amend),
             _ => Message::None,
         },
         Mode::Detail => match event.code {
@@ -259,7 +275,7 @@ fn handle_file_screen_event(
             KeyCode::Char('k') => Message::SelectPrev,
             KeyCode::Enter => Message::FileSelected,
             KeyCode::Char('u') => Message::ToggleStage,
-            KeyCode::Char('C') => Message::OpenCommitDialog,
+            KeyCode::Char('C') => Message::OpenCommitDialog(Operation::Commit),
             KeyCode::Char('!') => Message::PrepareDiscardFile,
             _ => Message::None,
         },

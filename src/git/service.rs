@@ -1,5 +1,8 @@
 //! Git処理のサービスを提供する
-use std::{path::PathBuf, process::Output};
+use std::{
+    path::{Path, PathBuf},
+    process::Output,
+};
 
 use color_eyre::eyre::{Ok, Result};
 
@@ -187,6 +190,36 @@ impl GitService {
     /// 指定したコミットまでリセットする
     pub fn reset_commit(&self, target_commit_hash: &str, mode: ResetMode) -> Result<ServiceResult> {
         let output = command::reset(&self.root_path, target_commit_hash, mode)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// 指定したコミットをrevertする
+    pub fn revert_commit(
+        &self,
+        target_commit_hash: &str,
+        mainline: Option<usize>,
+    ) -> Result<ServiceResult> {
+        let output = command::revert(&self.root_path, target_commit_hash, mainline)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// コミットメッセージを編集する
+    pub fn amend_commit(&self, message: &str) -> Result<ServiceResult> {
+        let output = command::amend(&self.root_path, message)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    pub fn interactive_rebase(
+        &self,
+        todo_path: &Path,
+        reword_path: &Path,
+        rebase_depth: usize,
+    ) -> Result<ServiceResult> {
+        let output =
+            command::interactive_rebase(&self.root_path, todo_path, reword_path, rebase_depth)?;
         let repo_state = self.load_repository_state()?;
         Ok(ServiceResult { repo_state, output })
     }

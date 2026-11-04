@@ -78,7 +78,7 @@ pub enum Message {
     /// Helpダイアログを開く
     OpenHelpDialog,
     /// コミットダイアログを開く
-    OpenCommitDialog,
+    OpenCommitDialog(Operation),
     /// ブランチ作成ダイアログを開く
     OpenBranchCreateDialog,
     /// ブランチ削除ダイアログを開く
@@ -134,6 +134,10 @@ pub enum Message {
     Reset,
     /// リセットの準備
     PrepareReset,
+    /// Revertの確認ダイアログを準備する
+    PrepareRevert,
+    /// 選択コミットをrevertする
+    Revert,
     /// 選択中のブランチを現在のブランチへマージする
     Merge(String),
     /// ステージされた変更をコミットする（コミットメッセージ付き）
@@ -176,6 +180,8 @@ pub enum Message {
     CreateBranch(String),
     /// リポジトリの状態を再読み込みする
     Reload,
+    /// コミットメッセージの修正
+    Amend(String),
     /// リポジトリ読み込み完了
     RepositoryFetched(RepositoryState),
     /// Git処理の終了通知
@@ -184,11 +190,14 @@ pub enum Message {
     GitFailed(Error),
 }
 
-/// 確認の必要なオペレーション
-#[derive(Debug)]
+/// オペレーションの種類
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
 pub enum Operation {
-    Push,
+    #[default]
     Pull,
+    Commit,
+    Push,
+    Amend,
     StashPop,
     StashApply,
 }

@@ -6,7 +6,7 @@ use crate::{
     git::model::{
         Commit, CommitDetail, DiffFile, FileStatus, GitFile, OperationState, RepositoryState,
     },
-    message::Message,
+    message::{Message, Operation},
 };
 
 // UIの状態を保持する構造体
@@ -248,7 +248,10 @@ pub struct StashScreenState {
 #[derive(Debug, Default)]
 pub struct CommandDialogState {}
 #[derive(Debug, Default)]
-pub struct CommitDialogState {}
+pub struct CommitDialogState {
+    pub operation: Operation,
+}
+
 #[derive(Debug, Default)]
 pub struct ProgressDialogState {
     pub text: String,
@@ -298,6 +301,16 @@ pub struct ResetConfirmDialogState {
     pub target_commit_hash: String,
     pub target_commit_message: String,
     pub mode: ListSelection,
+}
+
+#[derive(Debug)]
+pub struct RevertConfirmDialogState {
+    pub target_commit_hash: String,
+    pub target_commit_message: String,
+    pub is_merge: bool,
+    pub parent_count: usize,
+    pub parent_hashes: Vec<String>,
+    pub mainline: ListSelection,
 }
 
 impl ResetConfirmDialogState {
@@ -377,6 +390,7 @@ pub enum Dialog {
     Confirm(ConfirmDialogState),
     PushConfirm(PushConfirmDialogState),
     ResetConfirm(ResetConfirmDialogState),
+    RevertConfirmDialog(RevertConfirmDialogState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
