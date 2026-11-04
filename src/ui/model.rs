@@ -6,7 +6,7 @@ use crate::{
     git::model::{
         Commit, CommitDetail, DiffFile, FileStatus, GitFile, OperationState, RepositoryState,
     },
-    message::Message,
+    message::{Message, Operation},
 };
 
 // UIの状態を保持する構造体
@@ -248,7 +248,10 @@ pub struct StashScreenState {
 #[derive(Debug, Default)]
 pub struct CommandDialogState {}
 #[derive(Debug, Default)]
-pub struct CommitDialogState {}
+pub struct CommitDialogState {
+    pub operation: Operation,
+}
+
 #[derive(Debug, Default)]
 pub struct ProgressDialogState {
     pub text: String,

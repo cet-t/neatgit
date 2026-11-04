@@ -6,6 +6,8 @@
 // difficult to manage, consider separating command dispatch into a dedicated
 // dispatcher.
 
+use std::fs;
+
 use color_eyre::eyre::{OptionExt, Result, bail};
 use crossterm::event::KeyEvent;
 use ratatui::{
@@ -16,6 +18,7 @@ use ratatui_textarea::TextArea;
 
 use crate::{
     app::Application,
+    file,
     git::{
         model::{
             Commit, CommitDetail, DiffFile, FileStatus, MergeOption, RepositoryState, ResetMode,
@@ -55,7 +58,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::ToggleBranchDeleteOption => toggle_branch_delete_option(app),
         Message::CreateBranch(branch_name) => create_branch(app, &branch_name),
         Message::ConfirmDeleteBranch => confirm_delete_branch(app),
-        Message::OpenCommitDialog => open_commit_dialog(app),
+        Message::OpenCommitDialog(operation) => open_commit_dialog(app, operation),
         Message::OpenMergeDialog => open_merge_dialog(app),
         Message::SelectNext => select_next(app),
         Message::SelectPrev => select_prev(app),
@@ -100,6 +103,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::Reset => reset(app),
         Message::PrepareRevert => prepare_revert(app),
         Message::Revert => revert(app),
+        Message::Amend(message) => amend_commit(app, message),
         Message::Tick => on_tick(app),
         _ => Ok(()),
     }
@@ -131,6 +135,11 @@ fn fetch_repository_state(state: RepositoryState, app: &mut Application) -> Resu
 
 /// Git処理の正常完了
 fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Result<()> {
+    // 一時ディレクトリの片付け
+    if app.app_state.temp_file_dir.exists() {
+        fs::remove_dir_all(&app.app_state.temp_file_dir)?
+    }
+
     let selected_path = app
         .app_state
         .repo_state
@@ -255,6 +264,11 @@ fn set_hunk_focus_to_first_line(app: &mut Application, focus: FileScreenFocus) {
 
 /// Git処理の失敗
 fn fail_git(err: color_eyre::eyre::Error, app: &mut Application) -> Result<()> {
+    // 一時ディレクトリの片付け
+    if app.app_state.temp_file_dir.exists() {
+        fs::remove_dir_all(&app.app_state.temp_file_dir)?
+    }
+
     app.app_state.ui_state.dialog = None;
     app.app_state.ui_state.remove_active_process();
     app.app_state.ui_state.file_screen_state.pending_hunk_focus = None;
@@ -407,14 +421,40 @@ fn open_branch_create_dialog(app: &mut Application) -> Result<()> {
 }
 
 /// Commitダイアログを開く
-fn open_commit_dialog(app: &mut Application) -> Result<()> {
-    let state = CommitDialogState {};
-    let mut textarea = TextArea::default();
+fn open_commit_dialog(app: &mut Application, operation: Operation) -> Result<()> {
+    // コミットメッセージの取得
+    let message = if operation == Operation::Amend {
+        let index = app
+            .app_state
+            .ui_state
+            .log_screen_state
+            .selection
+            .selected_index;
+        let commit = app
+            .app_state
+            .repo_state
+            .commits
+            .get(index)
+            .ok_or_eyre("failed get target commit")?;
+        Some(commit.message.to_string())
+    } else {
+        None
+    };
+    let mut textarea = if let Some(msg) = message {
+        TextArea::from(msg.lines())
+    } else {
+        TextArea::default()
+    };
+    let state = CommitDialogState { operation };
     textarea.set_block(
         Block::bordered()
             .cyan()
             .border_type(BorderType::Rounded)
-            .title(" Commit Message "),
+            .title(match operation {
+                Operation::Commit => " Commit Message",
+                Operation::Amend => " Edit Commit Message ",
+                _ => "",
+            }),
     );
     app.app_state.ui_state.dialog = Some(Dialog::Commit { state, textarea });
     Ok(())
@@ -969,6 +1009,63 @@ fn set_commits(app: &mut Application, commits: Vec<Commit>) -> Result<()> {
     state.mode = Mode::Detail;
     state.commits = Some(commits);
     app.app_state.ui_state.remove_active_process();
+    Ok(())
+}
+
+/// コミットメッセージの修正
+fn amend_commit(app: &mut Application, message: String) -> Result<()> {
+    if let Some(Dialog::Commit {
+        state: _,
+        textarea: _,
+    }) = &app.app_state.ui_state.dialog.take()
+    {
+        // 選択したコミットがHEADか判定
+        let head_hash = &app
+            .app_state
+            .repo_state
+            .commits
+            .get(0)
+            .ok_or_eyre("failed get HEAD commit hash")?
+            .hash;
+        let index = app
+            .app_state
+            .ui_state
+            .log_screen_state
+            .selection
+            .selected_index;
+        let commit = app
+            .app_state
+            .repo_state
+            .commits
+            .get(index)
+            .ok_or_eyre("failed get target commit")?;
+        if !app.app_state.ui_state.has_process() {
+            if &commit.hash == head_hash {
+                // git commit --amendを実行
+                runner::exec_amend_commit(app.git_service.clone(), app.sender.clone(), message);
+            } else {
+                // reword, editファイルを生成
+                let commits = &app.app_state.repo_state.commits[0..(index + 1)];
+                let todo_path = file::create_reword_todo_file(
+                    commits,
+                    &commit.hash,
+                    &app.app_state.temp_file_dir,
+                )?;
+                let reword_path = file::create_reword_file(&message, &app.app_state.temp_file_dir)?;
+
+                // git rebase -iを実行
+                runner::exec_interactive_rebase(
+                    app.git_service.clone(),
+                    app.sender.clone(),
+                    todo_path,
+                    reword_path,
+                    index + 1,
+                );
+            }
+        } else {
+            show_has_process_alert(app);
+        }
+    }
     Ok(())
 }
 

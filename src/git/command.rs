@@ -15,6 +15,7 @@ use crate::git::model::{MergeOption, ResetMode};
 
 /// コマンド実行用の抽象関数
 fn execute_output(path: &Path, command: &str, args: &[&str]) -> Result<Output> {
+    // TODO: 環境変数を設定
     let output = Command::new(command)
         .current_dir(path)
         .args(args)
@@ -332,6 +333,43 @@ pub fn revert(
         ),
         None => git_output(repo_path, &["revert", target_commit_hash]),
     }
+}
+
+/// コミットメッセージを編集する
+pub fn amend(repo_path: &Path, message: &str) -> Result<Output> {
+    let args = &["commit", "--amend", "-m", message];
+    git_output(repo_path, args)
+}
+
+/// git rebase -i コマンド
+pub fn interactive_rebase(
+    repo_path: &Path,
+    todo_path: &Path,
+    reword_path: &Path,
+    rebase_depth: usize,
+) -> Result<Output> {
+    let git_editor = dotenvy::var("YAGIT_GIT_EDITOR").unwrap_or("yagit edit-helper".to_string());
+    let depth = format!("HEAD~{}", rebase_depth);
+    let args = &["rebase", "-i", &depth];
+    let output = Command::new("git")
+        .current_dir(repo_path)
+        .env(
+            "GIT_SEQUENCE_EDITOR",
+            format!("{} {}", git_editor, todo_path.to_string_lossy()),
+        )
+        .env(
+            "GIT_EDITOR",
+            format!("{} {}", git_editor, reword_path.to_string_lossy()),
+        )
+        .args(args)
+        .output()?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!("{}", stderr.trim());
+    }
+
+    Ok(output)
 }
 
 #[cfg(test)]

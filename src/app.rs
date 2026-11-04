@@ -8,6 +8,7 @@ use ratatui::DefaultTerminal;
 use crate::{
     event,
     git::{
+        command,
         model::RepositoryState,
         service::{self, GitService},
     },
@@ -38,6 +39,7 @@ pub struct AppState {
     pub repo_state: RepositoryState,
     pub ui_state: UiState,
     pub is_quit: bool,
+    pub temp_file_dir: PathBuf,
     pub config: Config,
 }
 
@@ -53,9 +55,14 @@ pub struct Application {
 pub fn run() -> Result<()> {
     // GitServiceの作成
     let root_path = service::get_root_path()?;
+    // 一時ファイルを配置するDirを準備
+    // TODO: temp_dirは日時を元に一意となる名前を自動生成する
+    let base_dir = dotenvy::var("YAGIT_BASE_DIR").unwrap_or("yagit-temp".to_string());
+    let temp_file_dir = command::resolve_git_path(&root_path, &base_dir)?;
     let git_service = GitService::init(root_path);
     let (sender, receiver) = mpsc::channel::<Message>();
-    let app_state = AppState::default();
+    let mut app_state = AppState::default();
+    app_state.temp_file_dir = temp_file_dir;
     let app = Application {
         app_state,
         git_service,
