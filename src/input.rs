@@ -6,8 +6,8 @@ use crate::{
     message::{Message, Operation},
     ui::model::{
         BranchCreateDialogState, BranchDeleteDialogState, BranchMergeDialogState,
-        CommandDialogState, CommitDialogState, Dialog, FileScreenFocus, Mode,
-        PushConfirmDialogState, Screen, UiState,
+        CombineCommitDialogState, CombineMode, CommandDialogState, CommitDialogState, Dialog,
+        FileScreenFocus, Mode, PushConfirmDialogState, Screen, UiState,
     },
 };
 
@@ -52,6 +52,7 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
             Dialog::PushConfirm(state) => handle_push_confirm_dialog_event(event, state),
             Dialog::ResetConfirm(_) => handle_reset_confirm_dialog_event(event),
             Dialog::RevertConfirmDialog(_) => handle_revert_confirm_dialog_event(event),
+            Dialog::CombineCommitDialog(state) => handle_combine_dialog_event(event, state),
         }
     } else {
         // グローバルキーバインド (q, 1~4, ?, :, F, R)
@@ -112,6 +113,7 @@ fn handle_commit_dialog_event(
                 match state.operation {
                     Operation::Commit => Message::Commit(textarea.lines().join("\n")),
                     Operation::Amend => Message::Amend(textarea.lines().join("\n")),
+                    Operation::RebaseSquash => Message::Combine(CombineMode::Squash),
                     _ => Message::None,
                 }
             } else {
@@ -191,6 +193,19 @@ fn handle_revert_confirm_dialog_event(event: &KeyEvent) -> Message {
     }
 }
 
+fn handle_combine_dialog_event(event: &KeyEvent, state: &CombineCommitDialogState) -> Message {
+    match event.code {
+        KeyCode::Down | KeyCode::Char('j') => Message::SelectNext,
+        KeyCode::Up | KeyCode::Char('k') => Message::SelectPrev,
+        KeyCode::Enter => match state.mode.selected_index {
+            0 => Message::OpenCommitDialog(Operation::RebaseSquash),
+            1 => Message::Combine(CombineMode::Fixup),
+            _ => Message::None,
+        },
+        _ => Message::None,
+    }
+}
+
 /// 確認ダイアログのキーバインドを定義
 fn handle_confirm_dialog_event(event: &KeyEvent) -> Message {
     match event.code {
@@ -203,10 +218,10 @@ fn handle_confirm_dialog_event(event: &KeyEvent) -> Message {
 fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreenState) -> Message {
     match state.mode {
         Mode::List => match event.code {
-            KeyCode::Down => Message::SelectNext,
-            KeyCode::Char('j') => Message::SelectNext,
-            KeyCode::Up => Message::SelectPrev,
-            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Char('j') | KeyCode::Down => Message::SelectNext,
+            KeyCode::Char('k') | KeyCode::Up => Message::SelectPrev,
+            KeyCode::Char('J') => Message::MultiSelectNext,
+            KeyCode::Char('K') => Message::MultiSelectPrev,
             KeyCode::Enter => Message::CommitSelected,
             KeyCode::Char('r') => Message::PrepareReset,
             KeyCode::Char('v') => Message::PrepareRevert,
@@ -219,6 +234,13 @@ fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreen
             KeyCode::Char('j') => Message::SelectNext,
             KeyCode::Up => Message::SelectPrev,
             KeyCode::Char('k') => Message::SelectPrev,
+            _ => Message::None,
+        },
+        Mode::MultiSelect => match event.code {
+            KeyCode::Char('J') => Message::MultiSelectNext,
+            KeyCode::Char('K') => Message::MultiSelectPrev,
+            KeyCode::Char('c') => Message::PrepareCombine,
+            KeyCode::Esc => Message::ExitMultiSelectMode,
             _ => Message::None,
         },
     }
@@ -251,6 +273,7 @@ fn handle_branch_screen_event(
             KeyCode::Esc => Message::DetailClosed,
             _ => Message::None,
         },
+        _ => Message::None,
     }
 }
 

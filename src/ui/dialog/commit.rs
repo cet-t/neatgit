@@ -18,6 +18,7 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
             .title(match state.operation {
                 Operation::Amend => " Edit Commit Message ",
                 Operation::Commit => " Enter Commit Message ",
+                Operation::RebaseSquash => " Edit Squash Commit Message ",
                 _ => "",
             })
             .cyan()
