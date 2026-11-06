@@ -29,6 +29,12 @@ pub struct Commit {
     pub message: String,
 }
 
+impl Commit {
+    pub fn is_merge(&self) -> bool {
+        self.parents.len() > 1
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct CommitDetail {
     pub hash: String,
