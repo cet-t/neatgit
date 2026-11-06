@@ -218,8 +218,22 @@ fn handle_confirm_dialog_event(event: &KeyEvent) -> Message {
 fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreenState) -> Message {
     match state.mode {
         Mode::List => match event.code {
-            KeyCode::Char('j') | KeyCode::Down => Message::SelectNext,
-            KeyCode::Char('k') | KeyCode::Up => Message::SelectPrev,
+            KeyCode::Down => {
+                if event.modifiers.contains(KeyModifiers::SHIFT) {
+                    Message::MultiSelectNext
+                } else {
+                    Message::SelectNext
+                }
+            }
+            KeyCode::Up => {
+                if event.modifiers.contains(KeyModifiers::SHIFT) {
+                    Message::MultiSelectPrev
+                } else {
+                    Message::SelectPrev
+                }
+            }
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Char('k') => Message::SelectPrev,
             KeyCode::Char('J') => Message::MultiSelectNext,
             KeyCode::Char('K') => Message::MultiSelectPrev,
             KeyCode::Enter => Message::CommitSelected,
@@ -241,6 +255,20 @@ fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreen
             KeyCode::Char('K') => Message::MultiSelectPrev,
             KeyCode::Char('c') => Message::PrepareCombine,
             KeyCode::Esc => Message::ExitMultiSelectMode,
+            KeyCode::Down => {
+                if event.modifiers.contains(KeyModifiers::SHIFT) {
+                    Message::MultiSelectNext
+                } else {
+                    Message::None
+                }
+            }
+            KeyCode::Up => {
+                if event.modifiers.contains(KeyModifiers::SHIFT) {
+                    Message::MultiSelectPrev
+                } else {
+                    Message::None
+                }
+            }
             _ => Message::None,
         },
     }
