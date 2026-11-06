@@ -2,10 +2,13 @@
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Layout, Margin, Rect},
     style::{Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, BorderType, List, ListItem, ListState, Paragraph},
+    widgets::{
+        Block, BorderType, List, ListItem, Paragraph, Scrollbar, ScrollbarOrientation,
+        ScrollbarState,
+    },
 };
 
 use crate::{
@@ -18,22 +21,17 @@ use crate::{
 };
 
 /// ファイル画面の描画
-pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
+pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
     //  レイアウト設定
     let [top, bottom] = Layout::vertical([Constraint::Length(7), Constraint::Min(0)]).areas(area);
     let [left, right] =
         Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(bottom);
 
-    let state = &app.app_state.ui_state.file_screen_state;
-    let selected_index = app
-        .app_state
-        .ui_state
-        .file_screen_state
-        .file_select
-        .selected_index;
+    let state = &mut app.app_state.ui_state.file_screen_state;
+    let selected_index = state.file_select.selected_index;
     let selected_file = app.app_state.repo_state.files.get(selected_index);
-    let unstaged_views = &app.app_state.ui_state.file_screen_state.unstaged_view;
-    let staged_views = &app.app_state.ui_state.file_screen_state.staged_view;
+    let unstaged_views = &state.unstaged_view;
+    let staged_views = &state.staged_view;
     let s_file: Option<&DiffFileView> = select_diff_file_view(staged_views, selected_file);
     let u_file: Option<&DiffFileView> = select_diff_file_view(unstaged_views, selected_file);
     let s_cursor_index = state.staged_cursor.selected_index;
@@ -51,7 +49,11 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
                     Style::new()
                 }),
         )
-        .highlight_style(Style::new().on_green().black());
+        .highlight_style(if state.focus == FileScreenFocus::Files {
+            Style::new().on_green().black()
+        } else {
+            Style::new().on_gray().black()
+        });
 
     // インデックスHunk表示用ペイン
     let staged_hunks_pane = Paragraph::new(if let Some(file) = s_file {
@@ -81,14 +83,15 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
     )
     .scroll((s_cursor_index as u16, 0));
 
-    let mut file_list_status = ListState::default();
-    file_list_status.select(Some(
-        app.app_state
-            .ui_state
-            .file_screen_state
-            .file_select
-            .selected_index,
-    ));
+    // ファイル用リストステート
+    let mut file_list_status = &mut state.list_state;
+    file_list_status.select(Some(state.file_select.selected_index));
+
+    // スクロールバー
+    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+        .end_symbol(None)
+        .begin_symbol(None);
+    let mut scrollbar_state = ScrollbarState::new(app.app_state.repo_state.files.len());
 
     // 未インデックスHunk表示用ペイン
     let unstaged_hunks_pane = Paragraph::new(if let Some(file) = u_file {
@@ -120,6 +123,14 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
 
     // 描画処理
     frame.render_stateful_widget(files_pane, top, &mut file_list_status);
+    frame.render_stateful_widget(
+        scrollbar,
+        top.inner(Margin {
+            horizontal: 0,
+            vertical: 1,
+        }),
+        &mut scrollbar_state,
+    );
     frame.render_widget(unstaged_hunks_pane, left);
     frame.render_widget(staged_hunks_pane, right);
 }

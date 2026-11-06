@@ -5,7 +5,7 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, BorderType, List, ListItem, ListState},
+    widgets::{Block, BorderType, List, ListItem, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 
 use crate::{
@@ -14,20 +14,23 @@ use crate::{
     ui::{common, model::Mode},
 };
 
-pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
-    let state = &app.app_state.ui_state.branch_screen_state;
+pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
+    let state = &mut app.app_state.ui_state.branch_screen_state;
     // レイアウト設定
     let [left, right] =
         Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(area);
 
     let branch_list = List::new(create_branch_list(&app.app_state.repo_state.branches))
-        .block(Block::bordered().border_type(BorderType::Rounded).style(
-            if state.mode == Mode::List {
-                Style::new().green()
-            } else {
-                Style::new().white()
-            },
-        ))
+        .block(
+            Block::bordered()
+                .border_type(BorderType::Rounded)
+                .style(if state.mode == Mode::List {
+                    Style::new().green()
+                } else {
+                    Style::new().white()
+                })
+                .title(" Branch List "),
+        )
         .highlight_style(if state.mode == Mode::List {
             Style::new().on_green().black()
         } else {
@@ -35,7 +38,7 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
         });
 
     // リストステート
-    let mut list_state = ListState::default();
+    let mut list_state = &mut state.list_state;
     list_state.select(Some(state.selection.selected_index));
 
     match state.mode {
@@ -44,6 +47,7 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
         }
         Mode::Detail => {
             let commits = common::create_commit_list(state.commits.as_deref().unwrap_or_default());
+            let item_count = commits.len();
             let commit_list = List::new(commits)
                 .block(
                     Block::bordered()
@@ -55,11 +59,26 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
                 .highlight_style(Style::new().on_green().black());
 
             // コミットリストステート
-            let mut commit_list_state = ListState::default();
+            let mut commit_list_state = &mut state.commit_list_state;
             commit_list_state.select(Some(state.detail_selection.selected_index));
+
+            // スクロールバー
+            let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .begin_symbol(None)
+                .end_symbol(None);
+            let mut scrollbar_state =
+                ScrollbarState::new(item_count).position(state.detail_selection.selected_index);
 
             // 描画
             frame.render_stateful_widget(commit_list, right, &mut commit_list_state);
+            frame.render_stateful_widget(
+                scrollbar,
+                right.inner(ratatui::layout::Margin {
+                    horizontal: 0,
+                    vertical: 1,
+                }),
+                &mut scrollbar_state,
+            );
             frame.render_stateful_widget(branch_list, left, &mut list_state);
         }
         Mode::MultiSelect => {}
