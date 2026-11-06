@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use ratatui::widgets::ListState;
 use ratatui_textarea::TextArea;
 
 use crate::{
@@ -108,6 +109,10 @@ pub struct LogScreenState {
     pub detail_scroll: ListSelection,
     pub detail_len: usize,
     pub commit_detail: Option<CommitDetail>,
+    pub select_from: Option<usize>,
+    pub select_to: Option<usize>,
+    pub list_state: ListState,
+    pub detail_list_state: ListState,
 }
 
 impl LogScreenState {
@@ -129,6 +134,7 @@ pub enum Mode {
     #[default]
     List,
     Detail,
+    MultiSelect,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -391,6 +397,7 @@ pub enum Dialog {
     PushConfirm(PushConfirmDialogState),
     ResetConfirm(ResetConfirmDialogState),
     RevertConfirmDialog(RevertConfirmDialogState),
+    CombineCommitDialog(CombineCommitDialogState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -426,6 +433,30 @@ pub enum RepositorySummary {
     ChangesPresent,
     OperationInProgress(OperationState),
     Conflict,
+}
+
+/// コミットまとめ確認ダイアログステート
+#[derive(Debug)]
+pub struct CombineCommitDialogState {
+    pub count: usize,
+    pub mode: ListSelection,
+}
+
+impl CombineCommitDialogState {
+    pub fn new(count: usize) -> Self {
+        Self {
+            count,
+            mode: ListSelection::default(),
+        }
+    }
+}
+
+/// コミットのまとめ方の種類
+#[derive(Debug, PartialEq, Eq, Default, Clone, Copy)]
+pub enum CombineMode {
+    #[default]
+    Fixup,
+    Squash,
 }
 
 impl RepositorySummary {

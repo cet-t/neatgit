@@ -1,6 +1,7 @@
 pub mod branch_create;
 pub mod branch_delete;
 pub mod branch_merge;
+pub mod combine_confirm;
 pub mod command_pad;
 pub mod commit;
 pub mod confirm;

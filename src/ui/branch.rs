@@ -62,6 +62,7 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
             frame.render_stateful_widget(commit_list, right, &mut commit_list_state);
             frame.render_stateful_widget(branch_list, left, &mut list_state);
         }
+        Mode::MultiSelect => {}
     }
 }
 

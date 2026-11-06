@@ -21,7 +21,7 @@ pub mod stash;
 pub mod state;
 
 /// 描画処理を行なう
-pub fn render(frame: &mut Frame, app: &Application) {
+pub fn render(frame: &mut Frame, app: &mut Application) {
     // layout setting
     let [header, body, sub, footer] = Layout::vertical([
         Constraint::Length(3),
@@ -62,4 +62,5 @@ pub fn render(frame: &mut Frame, app: &Application) {
     dialog::push_confirm::render(frame, app, frame.area());
     dialog::reset_confirm::render(frame, app, frame.area());
     dialog::revert_confirm_dialog::render(frame, app, frame.area());
+    dialog::combine_confirm::render(frame, app, frame.area());
 }

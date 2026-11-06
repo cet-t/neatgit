@@ -6,7 +6,7 @@
 // difficult to manage, consider separating command dispatch into a dedicated
 // dispatcher.
 
-use std::fs;
+use std::{fs, path::PathBuf};
 
 use color_eyre::eyre::{OptionExt, Result, bail};
 use crossterm::event::KeyEvent;
@@ -28,10 +28,10 @@ use crate::{
         common::calc_commit_detail_row,
         model::{
             BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
-            BranchMergeDialogState, CommandDialogState, CommitDialogState, ConfirmDialogState,
-            Dialog, DiffFileView, FileScreenFocus, HunkMeta, Mode, OperationLogKind,
-            PendingHunkFocus, PushConfirmDialogState, RepositorySummary, ResetConfirmDialogState,
-            RevertConfirmDialogState, Screen, ScreenState,
+            BranchMergeDialogState, CombineCommitDialogState, CombineMode, CommandDialogState,
+            CommitDialogState, ConfirmDialogState, Dialog, DiffFileView, FileScreenFocus, HunkMeta,
+            Mode, OperationLogKind, PendingHunkFocus, PushConfirmDialogState, RepositorySummary,
+            ResetConfirmDialogState, RevertConfirmDialogState, Screen, ScreenState,
         },
     },
 };
@@ -58,6 +58,9 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::OpenMergeDialog => open_merge_dialog(app),
         Message::SelectNext => select_next(app),
         Message::SelectPrev => select_prev(app),
+        Message::MultiSelectNext => multi_select_next(app),
+        Message::MultiSelectPrev => multi_select_prev(app),
+        Message::ExitMultiSelectMode => exit_multi_select_mode(app),
         Message::CommitSelected => select_commit(app),
         Message::CommitDetailFetched(cd) => set_commit_detail(app, cd),
         Message::DetailClosed => close_detail(app),
@@ -100,6 +103,8 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::PrepareRevert => prepare_revert(app),
         Message::Revert => revert(app),
         Message::Amend(message) => amend_commit(app, message),
+        Message::PrepareCombine => prepare_combine(app),
+        Message::Combine(mode) => combine(app, mode),
         Message::Tick => on_tick(app),
         _ => Ok(()),
     }
@@ -236,6 +241,84 @@ fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Re
 
 fn on_tick(app: &mut Application) -> Result<()> {
     app.app_state.ui_state.frame_next();
+    Ok(())
+}
+
+/// コミットをまとめる処理の準備
+fn prepare_combine(app: &mut Application) -> Result<()> {
+    let screen_state = &app.app_state.ui_state.log_screen_state;
+    match (screen_state.select_from, screen_state.select_to) {
+        (Some(f), Some(t)) => {
+            // マージコミットがあるかチェック
+            let from = f.min(t);
+            let to = f.max(t);
+
+            let todo_commits = &app.app_state.repo_state.commits[from..to + 1];
+            let check: Vec<&Commit> = todo_commits
+                .into_iter()
+                .filter(|commit| commit.is_merge())
+                .collect();
+            if to == from {
+                // 一つしか選択されなかった場合
+                let alert_msg = "Please select at least two commits to combine.";
+                app.app_state
+                    .ui_state
+                    .add_log(alert_msg, OperationLogKind::Alert);
+            } else if !check.is_empty() {
+                // マージコミットを含んでいた場合
+                let alert_msg = "Cannot combine commits containing merge commits.";
+                app.app_state
+                    .ui_state
+                    .add_log(alert_msg, OperationLogKind::Alert);
+            } else {
+                let count = f.abs_diff(t) + 1;
+                let state = CombineCommitDialogState::new(count);
+                app.app_state.ui_state.dialog = Some(Dialog::CombineCommitDialog(state));
+            }
+        }
+        _ => {
+            bail!("failed to get selection commits range.");
+        }
+    }
+    Ok(())
+}
+
+/// コミットをまとめる処理
+fn combine(app: &mut Application, mode: CombineMode) -> Result<()> {
+    let screen_state = &app.app_state.ui_state.log_screen_state;
+    let save_dir = &app.app_state.temp_file_dir;
+    let mut reword_path: PathBuf = PathBuf::default();
+    let mut log_message: String = "Combine commits by fixup".to_string();
+    match (screen_state.select_from, screen_state.select_to) {
+        (Some(f), Some(t)) => {
+            let from = f.min(t);
+            let to = f.max(t);
+            let todo_commits = &app.app_state.repo_state.commits[0..to + 1];
+            // todoファイルを作成
+            let todo_path = file::create_combine_todo(todo_commits, from, to, mode, save_dir)?;
+            // editファイルを作成
+            if let Some(Dialog::Commit { state: _, textarea }) =
+                &app.app_state.ui_state.dialog.take()
+            {
+                let message = textarea.lines().join("\n");
+                reword_path = file::create_reword_file(&message, save_dir)?;
+                log_message = "Combine commits by squash".to_string();
+            }
+            // インタラクティブリベースを実行
+            runner::exec_interactive_rebase(
+                app.git_service.clone(),
+                app.sender.clone(),
+                todo_path,
+                reword_path,
+                to + 1,
+                log_message,
+            );
+        }
+        _ => {
+            bail!("failed to get selection commits range.");
+        }
+    }
+
     Ok(())
 }
 
@@ -419,22 +502,24 @@ fn open_branch_create_dialog(app: &mut Application) -> Result<()> {
 /// Commitダイアログを開く
 fn open_commit_dialog(app: &mut Application, operation: Operation) -> Result<()> {
     // コミットメッセージの取得
-    let message = if operation == Operation::Amend {
-        let index = app
-            .app_state
-            .ui_state
-            .log_screen_state
-            .selection
-            .selected_index;
-        let commit = app
-            .app_state
-            .repo_state
-            .commits
-            .get(index)
-            .ok_or_eyre("failed get target commit")?;
-        Some(commit.message.to_string())
-    } else {
-        None
+    let message = match operation {
+        Operation::Amend => {
+            let index = app
+                .app_state
+                .ui_state
+                .log_screen_state
+                .selection
+                .selected_index;
+            let commit = app
+                .app_state
+                .repo_state
+                .commits
+                .get(index)
+                .ok_or_eyre("failed get target commit")?;
+            Some(commit.message.to_string())
+        }
+        Operation::RebaseSquash => create_squash_message(app),
+        _ => None,
     };
     let textarea = if let Some(msg) = message {
         TextArea::from(msg.lines())
@@ -444,6 +529,34 @@ fn open_commit_dialog(app: &mut Application, operation: Operation) -> Result<()>
     let state = CommitDialogState { operation };
     app.app_state.ui_state.dialog = Some(Dialog::Commit { state, textarea });
     Ok(())
+}
+
+fn create_squash_message(app: &Application) -> Option<String> {
+    let commits = &app.app_state.repo_state.commits;
+    let state = &app.app_state.ui_state.log_screen_state;
+    match (state.select_to, state.select_from) {
+        (Some(t), Some(f)) => {
+            let from = f.min(t);
+            let to = f.max(t);
+            let target_commits = &commits[from..to + 1];
+            Some(
+                target_commits
+                    .iter()
+                    .rev()
+                    .enumerate()
+                    .map(|(index, commit)| {
+                        format!(
+                            "# This is the commit message #{}\n{}",
+                            index + 1,
+                            commit.message
+                        )
+                    })
+                    .collect::<Vec<String>>()
+                    .join("\n\n"),
+            )
+        }
+        _ => None,
+    }
 }
 
 /// 選択カーソルを次へ
@@ -458,6 +571,9 @@ fn select_next(app: &mut Application) -> Result<()> {
             }
             Dialog::RevertConfirmDialog(state) if state.is_merge => {
                 state.mainline.select_next(state.parent_count);
+            }
+            Dialog::CombineCommitDialog(state) => {
+                state.mode.select_next(2);
             }
             _ => {}
         };
@@ -480,6 +596,7 @@ fn select_next(app: &mut Application) -> Result<()> {
                         .detail_scroll
                         .select_next(item_count);
                 }
+                Mode::MultiSelect => {}
             },
             Screen::File => match app.app_state.ui_state.file_screen_state.focus {
                 FileScreenFocus::Files => {
@@ -568,6 +685,7 @@ fn select_next(app: &mut Application) -> Result<()> {
                         let count = state.commits.as_deref().unwrap_or_default().len();
                         state.detail_selection.select_next(count);
                     }
+                    Mode::MultiSelect => {}
                 };
             }
             Screen::Stash => {}
@@ -589,6 +707,9 @@ fn select_prev(app: &mut Application) -> Result<()> {
             Dialog::RevertConfirmDialog(state) if state.is_merge => {
                 state.mainline.select_prev();
             }
+            Dialog::CombineCommitDialog(state) => {
+                state.mode.select_prev();
+            }
             _ => {}
         };
     } else {
@@ -608,6 +729,7 @@ fn select_prev(app: &mut Application) -> Result<()> {
                         .detail_scroll
                         .select_prev();
                 }
+                Mode::MultiSelect => {}
             },
             Screen::File => match app.app_state.ui_state.file_screen_state.focus {
                 FileScreenFocus::Files => {
@@ -641,11 +763,52 @@ fn select_prev(app: &mut Application) -> Result<()> {
                     Mode::Detail => {
                         state.detail_selection.select_prev();
                     }
+                    Mode::MultiSelect => {}
                 };
             }
             Screen::Stash => {}
         };
     }
+    Ok(())
+}
+
+/// 複数選択しながら次へ進む
+fn multi_select_next(app: &mut Application) -> Result<()> {
+    let state = &mut app.app_state.ui_state.log_screen_state;
+    let count = app.app_state.repo_state.commits.len();
+    if state.mode != Mode::MultiSelect {
+        state.mode = Mode::MultiSelect;
+    }
+
+    if state.select_from.is_none() {
+        state.select_from = Some(state.selection.selected_index);
+    }
+    state.selection.select_next(count);
+    state.select_to = Some(state.selection.selected_index);
+    Ok(())
+}
+
+/// 複数選択しながら前へ戻る
+fn multi_select_prev(app: &mut Application) -> Result<()> {
+    let state = &mut app.app_state.ui_state.log_screen_state;
+    if state.mode != Mode::MultiSelect {
+        state.mode = Mode::MultiSelect;
+    }
+
+    if state.select_from.is_none() {
+        state.select_from = Some(state.selection.selected_index);
+    }
+    state.selection.select_prev();
+    state.select_to = Some(state.selection.selected_index);
+    Ok(())
+}
+
+/// 複数選択モードを解除
+fn exit_multi_select_mode(app: &mut Application) -> Result<()> {
+    let state = &mut app.app_state.ui_state.log_screen_state;
+    state.select_from = None;
+    state.select_to = None;
+    state.mode = Mode::List;
     Ok(())
 }
 
@@ -1046,6 +1209,7 @@ fn amend_commit(app: &mut Application, message: String) -> Result<()> {
                     todo_path,
                     reword_path,
                     index + 1,
+                    "Edit commit message".to_string(),
                 );
             }
         } else {

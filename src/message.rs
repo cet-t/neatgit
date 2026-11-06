@@ -8,7 +8,7 @@ use crate::{
         model::{Commit, CommitDetail, DiffFile, RepositoryState},
         service::ServiceResult,
     },
-    ui::model::Screen,
+    ui::model::{CombineMode, Screen},
 };
 
 /// UIコンポーネントやイベントハンドラから発信されるメッセージ
@@ -43,6 +43,10 @@ pub enum Message {
     SelectNext,
     /// リストの選択を1つ上へ移動する
     SelectPrev,
+    /// 複数選択しリストの選択を1つ下へ移動する
+    MultiSelectNext,
+    /// 複数選択しリストの選択を1つ上へ移動する
+    MultiSelectPrev,
     /// フォーカスを左ペインへ移す
     FocusLeft,
     /// フォーカスを右ペインへ移す
@@ -69,6 +73,8 @@ pub enum Message {
     CommitLogFetched(Vec<Commit>),
     /// ブランチの選択
     BranchSelected,
+    /// 複数選択モードを解除
+    ExitMultiSelectMode,
 
     // ──────────────────────────────
     // ダイアログ
@@ -138,6 +144,10 @@ pub enum Message {
     PrepareRevert,
     /// 選択コミットをrevertする
     Revert,
+    /// コミットの結合
+    Combine(CombineMode),
+    /// コミットの結合の準備
+    PrepareCombine,
     /// 選択中のブランチを現在のブランチへマージする
     Merge(String),
     /// ステージされた変更をコミットする（コミットメッセージ付き）
@@ -197,6 +207,7 @@ pub enum Operation {
     Pull,
     Commit,
     Push,
+    RebaseSquash,
     Amend,
     StashPop,
     StashApply,

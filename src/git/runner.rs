@@ -294,11 +294,11 @@ pub fn exec_interactive_rebase(
     todo_path: PathBuf,
     reword_path: PathBuf,
     rebase_depth: usize,
+    log_message: String,
 ) {
-    let log_msg = format!("interactive rebase for reword");
     thread::spawn(
         move || match git.interactive_rebase(&todo_path, &reword_path, rebase_depth) {
-            Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+            Ok(state) => sender.send(Message::GitFinished(state, log_message)),
             Err(e) => sender.send(Message::GitFailed(e)),
         },
     );
