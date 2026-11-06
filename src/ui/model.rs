@@ -163,6 +163,7 @@ pub struct FileScreenState {
     pub unstaged_view: Vec<DiffFileView>,
     pub staged_view: Vec<DiffFileView>,
     pub pending_hunk_focus: Option<PendingHunkFocus>,
+    pub list_state: ListState,
 }
 
 impl FileScreenState {
@@ -233,6 +234,8 @@ pub struct BranchScreenState {
     pub detail_selection: ListSelection,
     pub detail_len: usize,
     pub commits: Option<Vec<Commit>>,
+    pub list_state: ListState,
+    pub commit_list_state: ListState,
 }
 
 impl ScreenState for BranchScreenState {
