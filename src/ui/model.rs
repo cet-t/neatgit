@@ -99,6 +99,23 @@ impl ListSelection {
             self.selected_index = item_count - 1;
         }
     }
+
+    pub fn jump_down(&mut self, item_count: usize) {
+        if item_count == 0 {
+            self.selected_index = 0;
+            self.scroll_offset = 0;
+            return;
+        }
+        if self.selected_index + 10 < item_count {
+            self.selected_index += 10;
+        } else {
+            self.selected_index = item_count - 1;
+        }
+    }
+
+    pub fn jump_up(&mut self) {
+        self.selected_index = self.selected_index.saturating_sub(10);
+    }
 }
 
 // Screen State

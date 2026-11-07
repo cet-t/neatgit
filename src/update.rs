@@ -58,6 +58,8 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::OpenMergeDialog => open_merge_dialog(app),
         Message::SelectNext => select_next(app),
         Message::SelectPrev => select_prev(app),
+        Message::JumpDown => jump_down(app),
+        Message::JumpUp => jump_up(app),
         Message::MultiSelectNext => multi_select_next(app),
         Message::MultiSelectPrev => multi_select_prev(app),
         Message::ExitMultiSelectMode => exit_multi_select_mode(app),
@@ -768,6 +770,112 @@ fn select_prev(app: &mut Application) -> Result<()> {
             }
             Screen::Stash => {}
         };
+    }
+    Ok(())
+}
+
+/// カーソルを大きく上に移動
+fn jump_up(app: &mut Application) -> Result<()> {
+    let ui_state = &mut app.app_state.ui_state;
+    match ui_state.current_screen {
+        Screen::Log => {
+            if ui_state.log_screen_state.mode == Mode::List {
+                ui_state.log_screen_state.selection.jump_up();
+            }
+            if ui_state.log_screen_state.mode == Mode::Detail {
+                ui_state.log_screen_state.detail_scroll.jump_up();
+            }
+        }
+        Screen::File => {
+            let screen_state = &mut ui_state.file_screen_state;
+            match screen_state.focus {
+                FileScreenFocus::Files => screen_state.file_select.jump_up(),
+                FileScreenFocus::StagedHunks => screen_state.staged_cursor.jump_up(),
+                FileScreenFocus::UnstagedHunks => screen_state.unstaged_cursor.jump_up(),
+            }
+        }
+        Screen::Branch => {
+            if ui_state.branch_screen_state.mode == Mode::Detail {
+                ui_state.branch_screen_state.detail_selection.jump_up();
+            }
+
+            if ui_state.branch_screen_state.mode == Mode::List {
+                ui_state.branch_screen_state.selection.jump_up();
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// カーソルを大きく下に移動
+fn jump_down(app: &mut Application) -> Result<()> {
+    let ui_state = &mut app.app_state.ui_state;
+    let repo_state = &app.app_state.repo_state;
+    match ui_state.current_screen {
+        Screen::Log => {
+            if ui_state.log_screen_state.mode == Mode::List {
+                let commits = &repo_state.commits;
+                ui_state.log_screen_state.selection.jump_down(commits.len());
+            }
+            if ui_state.log_screen_state.mode == Mode::Detail {
+                let item_count = ui_state.log_screen_state.detail_len;
+                ui_state
+                    .log_screen_state
+                    .detail_scroll
+                    .jump_down(item_count);
+            }
+        }
+        Screen::File => {
+            let screen_state = &mut ui_state.file_screen_state;
+            let files = &repo_state.files;
+            match screen_state.focus {
+                FileScreenFocus::Files => {
+                    let item_count = repo_state.files.len();
+                    screen_state.file_select.jump_down(item_count);
+                }
+                FileScreenFocus::StagedHunks => {
+                    let file_view = screen_state
+                        .get_selected_staged_view(files)
+                        .ok_or_eyre("failed selected staged file view")?;
+                    let item_count: usize = file_view
+                        .file
+                        .hunks
+                        .iter()
+                        .map(|hunk| hunk.lines.len() + 1)
+                        .sum();
+                    screen_state.staged_cursor.jump_down(item_count);
+                }
+                FileScreenFocus::UnstagedHunks => {
+                    let file_view = screen_state
+                        .get_selected_unstaged_view(files)
+                        .ok_or_eyre("failed selected staged file view")?;
+                    let item_count: usize = file_view
+                        .file
+                        .hunks
+                        .iter()
+                        .map(|hunk| hunk.lines.len() + 1)
+                        .sum();
+                    screen_state.unstaged_cursor.jump_down(item_count);
+                }
+            }
+        }
+        Screen::Branch => {
+            if ui_state.branch_screen_state.mode == Mode::Detail {
+                if let Some(commits) = &ui_state.branch_screen_state.commits {
+                    ui_state
+                        .branch_screen_state
+                        .detail_selection
+                        .jump_down(commits.len());
+                }
+            }
+
+            if ui_state.branch_screen_state.mode == Mode::List {
+                let item_count = repo_state.branches.len();
+                ui_state.branch_screen_state.selection.jump_down(item_count);
+            }
+        }
+        _ => {}
     }
     Ok(())
 }

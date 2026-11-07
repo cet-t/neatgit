@@ -43,6 +43,10 @@ pub enum Message {
     SelectNext,
     /// リストの選択を1つ上へ移動する
     SelectPrev,
+    /// リストの選択を10つ下へ移動する
+    JumpDown,
+    /// リストの選択を10つ上へ移動する
+    JumpUp,
     /// 複数選択しリストの選択を1つ下へ移動する
     MultiSelectNext,
     /// 複数選択しリストの選択を1つ上へ移動する
