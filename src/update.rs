@@ -48,6 +48,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::GitFailed(err) => fail_git(err, app),
         Message::CloseDialog => close_dialog(app),
         Message::NavigateTo(screen) => navigate_to(screen, app),
+        Message::NextScreen => next_screen(app),
         Message::OpenCommandPalette => open_command_palette(app),
         Message::OpenBranchCreateDialog => open_branch_create_dialog(app),
         Message::OpenBranchDeleteDialog => open_branch_delete_dialog(app),
@@ -243,6 +244,20 @@ fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Re
 
 fn on_tick(app: &mut Application) -> Result<()> {
     app.app_state.ui_state.frame_next();
+    Ok(())
+}
+
+fn next_screen(app: &mut Application) -> Result<()> {
+    let arr: [Screen; 4] = [Screen::Log, Screen::File, Screen::Branch, Screen::Stash];
+
+    if let Some(i) = arr
+        .iter()
+        .position(|screen| screen == &app.app_state.ui_state.current_screen)
+    {
+        let screen = arr[(i + 1) % 4];
+        navigate_to(screen, app)?;
+    }
+
     Ok(())
 }
 
