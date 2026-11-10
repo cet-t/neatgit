@@ -63,6 +63,8 @@ pub struct DiffStat {
 pub struct Stash {
     pub id: String,
     pub commit: String,
+    pub date: String,
+    pub author: String,
     pub message: String,
 }
 

@@ -303,3 +303,11 @@ pub fn exec_interactive_rebase(
         },
     );
 }
+
+/// Stash Patchの読み込み
+pub fn exec_load_stash_patch(git: GitService, sender: Sender<Message>, stash_ref: String) {
+    thread::spawn(move || match git.load_stash_patch(&stash_ref) {
+        Ok(result) => sender.send(Message::StashPatchFetched(result)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}

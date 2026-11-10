@@ -223,6 +223,11 @@ impl GitService {
         let repo_state = self.load_repository_state()?;
         Ok(ServiceResult { repo_state, output })
     }
+
+    /// stash_refを指定してpatchを取得
+    pub fn load_stash_patch(&self, stash_ref: &str) -> Result<Vec<DiffFile>> {
+        parse_patch(&command::show_stash_patch(&self.root_path, stash_ref)?)
+    }
 }
 
 #[derive(Debug)]

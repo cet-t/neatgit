@@ -14,6 +14,8 @@ pub fn parse_stash(output: String) -> Vec<Stash> {
         stashes.push(Stash {
             id: fields.next().unwrap().to_string(),
             commit: fields.next().unwrap().to_string(),
+            date: fields.next().unwrap().to_string(),
+            author: fields.next().unwrap().to_string(),
             message: fields.next().unwrap().to_string(),
         });
     }

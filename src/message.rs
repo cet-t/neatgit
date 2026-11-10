@@ -81,6 +81,10 @@ pub enum Message {
     BranchSelected,
     /// 複数選択モードを解除
     ExitMultiSelectMode,
+    /// Stashが選択された
+    StashSelected,
+    /// Stashのpatchを取得した
+    StashPatchFetched(Vec<DiffFile>),
 
     // ──────────────────────────────
     // ダイアログ

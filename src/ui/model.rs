@@ -76,6 +76,10 @@ pub struct ListSelection {
 }
 
 impl ListSelection {
+    pub fn init(&mut self) {
+        self.selected_index = 0;
+    }
+
     pub fn select_next(&mut self, item_count: usize) {
         if item_count == 0 {
             self.selected_index = 0;
@@ -266,8 +270,11 @@ impl ScreenState for BranchScreenState {
 #[derive(Debug, Default)]
 pub struct StashScreenState {
     pub selection: ListSelection,
-    pub focus: Focus,
-    pub detail_scroll: usize,
+    pub mode: Mode,
+    pub list_state: ListState,
+    pub detail_scroll: ListSelection,
+    pub patch_data: Option<Vec<DiffFile>>,
+    pub patch_line_count: usize,
 }
 
 // Dialog State

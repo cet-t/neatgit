@@ -371,10 +371,24 @@ fn handle_branch_screen_event(
 
 /// スタッシュスクリーンの操作
 fn handle_stash_screen_event(
-    _event: &KeyEvent,
-    _state: &crate::ui::model::StashScreenState,
+    key: &KeyEvent,
+    state: &crate::ui::model::StashScreenState,
 ) -> Message {
-    Message::None
+    match state.mode {
+        Mode::List => match key.code {
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Enter => Message::StashSelected,
+            _ => Message::None,
+        },
+        Mode::Detail => match key.code {
+            KeyCode::Esc => Message::DetailClosed,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Char('k') => Message::SelectPrev,
+            _ => Message::None,
+        },
+        _ => Message::None,
+    }
 }
 
 /// ファイルスクリーンの操作
