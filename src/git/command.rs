@@ -378,6 +378,17 @@ pub fn show_stash_patch(repo_path: &Path, stash_ref: &str) -> Result<String> {
     git_raw_string(repo_path, args)
 }
 
+/// スタッシュセーブ
+pub fn stash_save(repo_path: &Path, message: Option<&str>) -> Result<Output> {
+    let args: Vec<&str>;
+    if let Some(msg) = message {
+        args = vec!["stash", "save", "-m", msg];
+    } else {
+        args = vec!["stash", "save"];
+    }
+    git_output(repo_path, &args)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

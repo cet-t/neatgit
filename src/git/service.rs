@@ -228,6 +228,13 @@ impl GitService {
     pub fn load_stash_patch(&self, stash_ref: &str) -> Result<Vec<DiffFile>> {
         parse_patch(&command::show_stash_patch(&self.root_path, stash_ref)?)
     }
+
+    /// stash save機能を提供するサービス
+    pub fn stash_save(&self, message: Option<&str>) -> Result<ServiceResult> {
+        let output = command::stash_save(&self.root_path, message)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
 }
 
 #[derive(Debug)]

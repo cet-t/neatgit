@@ -6,6 +6,8 @@
 // difficult to manage, consider separating command dispatch into a dedicated
 // dispatcher.
 
+mod stash;
+
 use std::{fs, path::PathBuf};
 
 use color_eyre::eyre::{OptionExt, Result, bail};
@@ -111,6 +113,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::StashSelected => fetch_stash_patch(app),
         Message::StashPatchFetched(patch_data) => set_stash_patch(app, patch_data),
         Message::Tick => on_tick(app),
+        Message::StashSave => stash::save(app),
         _ => Ok(()),
     }
 }

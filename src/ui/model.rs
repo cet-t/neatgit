@@ -275,6 +275,7 @@ pub struct StashScreenState {
     pub detail_scroll: ListSelection,
     pub patch_data: Option<Vec<DiffFile>>,
     pub patch_line_count: usize,
+    pub save_message: Option<String>,
 }
 
 // Dialog State

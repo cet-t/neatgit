@@ -381,6 +381,7 @@ fn handle_stash_screen_event(
             KeyCode::Enter => Message::StashSelected,
             KeyCode::PageUp => Message::JumpUp,
             KeyCode::PageDown => Message::JumpDown,
+            KeyCode::Char('s') => Message::StashSave,
             KeyCode::Char('u') => {
                 if key.modifiers.contains(KeyModifiers::CONTROL) {
                     Message::JumpUp
