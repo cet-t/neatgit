@@ -389,6 +389,21 @@ pub fn stash_save(repo_path: &Path, message: Option<&str>) -> Result<Output> {
     git_output(repo_path, &args)
 }
 
+pub fn stash_apply(repo_path: &Path, stash_ref: &str) -> Result<Output> {
+    let args = &["stash", "apply", stash_ref];
+    git_output(repo_path, args)
+}
+
+pub fn stash_pop(repo_path: &Path, stash_ref: &str) -> Result<Output> {
+    let args = &["stash", "pop", stash_ref];
+    git_output(repo_path, args)
+}
+
+pub fn stash_drop(repo_path: &Path, stash_ref: &str) -> Result<Output> {
+    let args = &["stash", "drop", stash_ref];
+    git_output(repo_path, args)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

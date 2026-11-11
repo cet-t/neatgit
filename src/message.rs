@@ -177,11 +177,16 @@ pub enum Message {
     /// unstage: true / stage: false
     ToggleStage,
     /// Hunkごとの変更を破棄する
-    DiscardHunkChanges { file: String, patch: String },
+    DiscardHunkChanges {
+        file: String,
+        patch: String,
+    },
     /// Hunkごとの変更を破棄の準備
     PrepareDiscardHunk,
     /// 変更を破棄する（`git restore`）
-    DiscardChanges { file: String },
+    DiscardChanges {
+        file: String,
+    },
     /// fileごとの変更を破棄の準備
     PrepareDiscardFile,
     /// スタッシュを保存する（`git stash save`）
@@ -190,8 +195,13 @@ pub enum Message {
     StashPush,
     /// 選択中のスタッシュを適用する（`git stash pop`）
     StashPop,
+    /// 選択中のスタッシュを適用する（`git stash apply`）
+    StashApply,
     /// 選択中のスタッシュを削除する（`git stash drop`）
     StashDrop,
+    PrepareStashApply,
+    PrepareStashPop,
+    PrepareStashDrop,
     /// 選択中のブランチをチェックアウトする
     Switch,
     /// 選択中のブランチを削除する
@@ -221,4 +231,5 @@ pub enum Operation {
     Amend,
     StashPop,
     StashApply,
+    StashDrop,
 }

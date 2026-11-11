@@ -235,6 +235,27 @@ impl GitService {
         let repo_state = self.load_repository_state()?;
         Ok(ServiceResult { repo_state, output })
     }
+
+    /// stash apply機能を提供するサービス
+    pub fn stash_apply(&self, stash_ref: &str) -> Result<ServiceResult> {
+        let output = command::stash_apply(&self.root_path, stash_ref)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// stash pop機能を提供するサービス
+    pub fn stash_pop(&self, stash_ref: &str) -> Result<ServiceResult> {
+        let output = command::stash_pop(&self.root_path, stash_ref)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
+
+    /// stash drop機能を提供するサービス
+    pub fn stash_drop(&self, stash_ref: &str) -> Result<ServiceResult> {
+        let output = command::stash_drop(&self.root_path, stash_ref)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
 }
 
 #[derive(Debug)]
