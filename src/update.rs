@@ -875,7 +875,18 @@ fn jump_up(app: &mut Application) -> Result<()> {
                 ui_state.branch_screen_state.selection.jump_up();
             }
         }
-        _ => {}
+        Screen::Stash => {
+            let state = &mut app.app_state.ui_state.stash_screen_state;
+            match state.mode {
+                Mode::List => {
+                    state.selection.jump_up();
+                }
+                Mode::Detail => {
+                    state.detail_scroll.jump_up();
+                }
+                _ => {}
+            }
+        }
     }
     Ok(())
 }
@@ -947,7 +958,20 @@ fn jump_down(app: &mut Application) -> Result<()> {
                 ui_state.branch_screen_state.selection.jump_down(item_count);
             }
         }
-        _ => {}
+        Screen::Stash => {
+            let state = &mut app.app_state.ui_state.stash_screen_state;
+            match state.mode {
+                Mode::List => {
+                    let item_count = app.app_state.repo_state.stashes.len();
+                    state.selection.jump_down(item_count);
+                }
+                Mode::Detail => {
+                    let item_count = state.patch_line_count;
+                    state.detail_scroll.jump_down(item_count);
+                }
+                _ => {}
+            }
+        }
     }
     Ok(())
 }
