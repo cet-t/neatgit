@@ -58,7 +58,7 @@ fn git_raw_string(path: &Path, args: &[&str]) -> Result<String> {
 
 /// Status取得
 pub fn status(path: &PathBuf) -> Result<String> {
-    git_string(path, &["status", "--porcelain=v2"])
+    git_string(path, &["status", "--untracked-files=all", "--porcelain=v2"])
 }
 
 /// Log取得
