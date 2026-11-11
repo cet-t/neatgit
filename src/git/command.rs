@@ -95,7 +95,7 @@ pub fn root_path() -> Result<PathBuf> {
 
 /// stash listを取得
 pub fn stash_list(path: &PathBuf) -> Result<String> {
-    git_string(path, &["stash", "list", "--format=%gd|%H|%gs"])
+    git_string(path, &["stash", "list", "--format=%gd|%H|%as|%an|%gs"])
 }
 
 /// HEADを取得
@@ -370,6 +370,38 @@ pub fn interactive_rebase(
     }
 
     Ok(output)
+}
+
+/// スタッシュのパッチを表示
+pub fn show_stash_patch(repo_path: &Path, stash_ref: &str) -> Result<String> {
+    let args = &["stash", "show", "--patch", stash_ref];
+    git_raw_string(repo_path, args)
+}
+
+/// スタッシュセーブ
+pub fn stash_save(repo_path: &Path, message: Option<&str>) -> Result<Output> {
+    let args: Vec<&str>;
+    if let Some(msg) = message {
+        args = vec!["stash", "save", "-m", msg];
+    } else {
+        args = vec!["stash", "save"];
+    }
+    git_output(repo_path, &args)
+}
+
+pub fn stash_apply(repo_path: &Path, stash_ref: &str) -> Result<Output> {
+    let args = &["stash", "apply", stash_ref];
+    git_output(repo_path, args)
+}
+
+pub fn stash_pop(repo_path: &Path, stash_ref: &str) -> Result<Output> {
+    let args = &["stash", "pop", stash_ref];
+    git_output(repo_path, args)
+}
+
+pub fn stash_drop(repo_path: &Path, stash_ref: &str) -> Result<Output> {
+    let args = &["stash", "drop", stash_ref];
+    git_output(repo_path, args)
 }
 
 #[cfg(test)]

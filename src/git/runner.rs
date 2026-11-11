@@ -303,3 +303,45 @@ pub fn exec_interactive_rebase(
         },
     );
 }
+
+/// Stash Patchの読み込み
+pub fn exec_load_stash_patch(git: GitService, sender: Sender<Message>, stash_ref: String) {
+    thread::spawn(move || match git.load_stash_patch(&stash_ref) {
+        Ok(result) => sender.send(Message::StashPatchFetched(result)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+// Stash saveの実行
+pub fn exec_stash_save(git: GitService, sender: Sender<Message>, message: Option<String>) {
+    let log_msg = format!("edit commit message");
+    thread::spawn(move || match git.stash_save(message.as_deref()) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+
+/// Stash applyの実行
+pub fn exec_stash_apply(git: GitService, sender: Sender<Message>, stash_ref: String) {
+    let log_msg = format!("Apply {}", stash_ref);
+    thread::spawn(move || match git.stash_apply(&stash_ref) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+/// Stash popの実行
+pub fn exec_stash_pop(git: GitService, sender: Sender<Message>, stash_ref: String) {
+    let log_msg = format!("Pop {}", stash_ref);
+    thread::spawn(move || match git.stash_pop(&stash_ref) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
+/// Stash dropの実行
+pub fn exec_stash_drop(git: GitService, sender: Sender<Message>, stash_ref: String) {
+    let log_msg = format!("Drop {}", stash_ref);
+    thread::spawn(move || match git.stash_drop(&stash_ref) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}

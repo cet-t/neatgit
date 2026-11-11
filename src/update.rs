@@ -6,6 +6,8 @@
 // difficult to manage, consider separating command dispatch into a dedicated
 // dispatcher.
 
+mod stash;
+
 use std::{fs, path::PathBuf};
 
 use color_eyre::eyre::{OptionExt, Result, bail};
@@ -25,7 +27,7 @@ use crate::{
     },
     message::{Message, Operation},
     ui::{
-        common::calc_commit_detail_row,
+        common::{self, calc_commit_detail_row},
         model::{
             BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
             BranchMergeDialogState, CombineCommitDialogState, CombineMode, CommandDialogState,
@@ -108,7 +110,16 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::Amend(message) => amend_commit(app, message),
         Message::PrepareCombine => prepare_combine(app),
         Message::Combine(mode) => combine(app, mode),
+        Message::StashSelected => fetch_stash_patch(app),
+        Message::StashPatchFetched(patch_data) => set_stash_patch(app, patch_data),
         Message::Tick => on_tick(app),
+        Message::StashSave => stash::save(app),
+        Message::PrepareStashApply => stash::prepare_ope(app, Operation::StashApply),
+        Message::PrepareStashPop => stash::prepare_ope(app, Operation::StashPop),
+        Message::PrepareStashDrop => stash::prepare_ope(app, Operation::StashDrop),
+        Message::StashApply => stash::handle_stash_ope(app, Operation::StashApply),
+        Message::StashPop => stash::handle_stash_ope(app, Operation::StashPop),
+        Message::StashDrop => stash::handle_stash_ope(app, Operation::StashDrop),
         _ => Ok(()),
     }
 }
@@ -244,6 +255,37 @@ fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Re
 
 fn on_tick(app: &mut Application) -> Result<()> {
     app.app_state.ui_state.frame_next();
+    Ok(())
+}
+
+/// 選択されたスタッシュのpatchを取得する
+fn fetch_stash_patch(app: &mut Application) -> Result<()> {
+    let state = &app.app_state.ui_state.stash_screen_state;
+    let stashes = &app.app_state.repo_state.stashes;
+    let index = state.selection.selected_index;
+    let stash = stashes
+        .get(index)
+        .ok_or_eyre("failed to get target stash")?;
+    if !app.app_state.ui_state.has_process() {
+        runner::exec_load_stash_patch(
+            app.git_service.clone(),
+            app.sender.clone(),
+            stash.id.clone(),
+        );
+    } else {
+        show_has_process_alert(app);
+    }
+
+    Ok(())
+}
+
+/// 取得したpatch data(DiffFile)をUIにセット
+fn set_stash_patch(app: &mut Application, patch_data: Vec<DiffFile>) -> Result<()> {
+    let state = &mut app.app_state.ui_state.stash_screen_state;
+    state.patch_line_count = common::calc_patch_row(&patch_data);
+    state.patch_data = Some(patch_data);
+    state.detail_scroll.init();
+    state.mode = Mode::Detail;
     Ok(())
 }
 
@@ -705,7 +747,20 @@ fn select_next(app: &mut Application) -> Result<()> {
                     Mode::MultiSelect => {}
                 };
             }
-            Screen::Stash => {}
+            Screen::Stash => {
+                let state = &mut app.app_state.ui_state.stash_screen_state;
+                match state.mode {
+                    Mode::List => {
+                        let item_count = app.app_state.repo_state.stashes.len();
+                        state.selection.select_next(item_count);
+                    }
+                    Mode::Detail => {
+                        let item_count = state.patch_line_count;
+                        state.detail_scroll.select_next(item_count);
+                    }
+                    _ => {}
+                }
+            }
         };
     }
     Ok(())
@@ -783,7 +838,18 @@ fn select_prev(app: &mut Application) -> Result<()> {
                     Mode::MultiSelect => {}
                 };
             }
-            Screen::Stash => {}
+            Screen::Stash => {
+                let state = &mut app.app_state.ui_state.stash_screen_state;
+                match state.mode {
+                    Mode::List => {
+                        state.selection.select_prev();
+                    }
+                    Mode::Detail => {
+                        state.detail_scroll.select_prev();
+                    }
+                    _ => {}
+                };
+            }
         };
     }
     Ok(())
@@ -818,7 +884,18 @@ fn jump_up(app: &mut Application) -> Result<()> {
                 ui_state.branch_screen_state.selection.jump_up();
             }
         }
-        _ => {}
+        Screen::Stash => {
+            let state = &mut app.app_state.ui_state.stash_screen_state;
+            match state.mode {
+                Mode::List => {
+                    state.selection.jump_up();
+                }
+                Mode::Detail => {
+                    state.detail_scroll.jump_up();
+                }
+                _ => {}
+            }
+        }
     }
     Ok(())
 }
@@ -890,7 +967,20 @@ fn jump_down(app: &mut Application) -> Result<()> {
                 ui_state.branch_screen_state.selection.jump_down(item_count);
             }
         }
-        _ => {}
+        Screen::Stash => {
+            let state = &mut app.app_state.ui_state.stash_screen_state;
+            match state.mode {
+                Mode::List => {
+                    let item_count = app.app_state.repo_state.stashes.len();
+                    state.selection.jump_down(item_count);
+                }
+                Mode::Detail => {
+                    let item_count = state.patch_line_count;
+                    state.detail_scroll.jump_down(item_count);
+                }
+                _ => {}
+            }
+        }
     }
     Ok(())
 }
@@ -995,6 +1085,9 @@ fn close_detail(app: &mut Application) -> Result<()> {
         }
         Screen::Branch => {
             state.branch_screen_state.mode = Mode::List;
+        }
+        Screen::Stash => {
+            state.stash_screen_state.mode = Mode::List;
         }
         _ => {}
     };

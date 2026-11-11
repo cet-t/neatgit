@@ -371,10 +371,59 @@ fn handle_branch_screen_event(
 
 /// スタッシュスクリーンの操作
 fn handle_stash_screen_event(
-    _event: &KeyEvent,
-    _state: &crate::ui::model::StashScreenState,
+    key: &KeyEvent,
+    state: &crate::ui::model::StashScreenState,
 ) -> Message {
-    Message::None
+    match state.mode {
+        Mode::List => match key.code {
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Enter => Message::StashSelected,
+            KeyCode::PageUp => Message::JumpUp,
+            KeyCode::PageDown => Message::JumpDown,
+            KeyCode::Char('s') => Message::StashSave,
+            KeyCode::Char('p') => Message::PrepareStashPop,
+            KeyCode::Char('a') => Message::PrepareStashApply,
+            KeyCode::Char('u') => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpUp
+                } else {
+                    Message::None
+                }
+            }
+            KeyCode::Char('d') => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpDown
+                } else {
+                    Message::PrepareStashDrop
+                }
+            }
+            _ => Message::None,
+        },
+        Mode::Detail => match key.code {
+            KeyCode::Esc => Message::DetailClosed,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::PageUp => Message::JumpUp,
+            KeyCode::PageDown => Message::JumpDown,
+            KeyCode::Char('u') => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpUp
+                } else {
+                    Message::None
+                }
+            }
+            KeyCode::Char('d') => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpDown
+                } else {
+                    Message::None
+                }
+            }
+            _ => Message::None,
+        },
+        _ => Message::None,
+    }
 }
 
 /// ファイルスクリーンの操作
