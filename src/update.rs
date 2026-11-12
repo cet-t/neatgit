@@ -6,6 +6,7 @@
 // difficult to manage, consider separating command dispatch into a dedicated
 // dispatcher.
 
+mod branch;
 mod stash;
 
 use std::{fs, path::PathBuf};
@@ -120,6 +121,8 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::StashApply => stash::handle_stash_ope(app, Operation::StashApply),
         Message::StashPop => stash::handle_stash_ope(app, Operation::StashPop),
         Message::StashDrop => stash::handle_stash_ope(app, Operation::StashDrop),
+        Message::CherryPick { hash } => branch::cherry_pick(app, hash),
+        Message::PrepareCherryPick => branch::prepare_cherry_pick(app),
         _ => Ok(()),
     }
 }

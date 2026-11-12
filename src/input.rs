@@ -363,6 +363,7 @@ fn handle_branch_screen_event(
             }
             KeyCode::PageUp => Message::JumpUp,
             KeyCode::PageDown => Message::JumpDown,
+            KeyCode::Char('c') => Message::PrepareCherryPick,
             _ => Message::None,
         },
         _ => Message::None,

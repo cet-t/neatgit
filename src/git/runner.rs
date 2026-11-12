@@ -345,3 +345,11 @@ pub fn exec_stash_drop(git: GitService, sender: Sender<Message>, stash_ref: Stri
         Err(e) => sender.send(Message::GitFailed(e)),
     });
 }
+
+pub fn exec_cherry_pick(git: GitService, sender: Sender<Message>, hash: String, branch_name: &str) {
+    let log_msg = format!("Cherry-picked {} onto {}", &hash, branch_name);
+    thread::spawn(move || match git.cherry_pick(&hash) {
+        Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
+        Err(e) => sender.send(Message::GitFailed(e)),
+    });
+}
