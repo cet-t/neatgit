@@ -35,6 +35,8 @@ pub enum Message {
     // ──────────────────────────────
     /// 指定した画面へ移動する
     NavigateTo(Screen),
+    /// 次画面に遷移
+    NextScreen,
 
     // ──────────────────────────────
     // リスト・フォーカス操作
@@ -43,6 +45,10 @@ pub enum Message {
     SelectNext,
     /// リストの選択を1つ上へ移動する
     SelectPrev,
+    /// リストの選択を10つ下へ移動する
+    JumpDown,
+    /// リストの選択を10つ上へ移動する
+    JumpUp,
     /// 複数選択しリストの選択を1つ下へ移動する
     MultiSelectNext,
     /// 複数選択しリストの選択を1つ上へ移動する
@@ -75,6 +81,10 @@ pub enum Message {
     BranchSelected,
     /// 複数選択モードを解除
     ExitMultiSelectMode,
+    /// Stashが選択された
+    StashSelected,
+    /// Stashのpatchを取得した
+    StashPatchFetched(Vec<DiffFile>),
 
     // ──────────────────────────────
     // ダイアログ
@@ -167,11 +177,16 @@ pub enum Message {
     /// unstage: true / stage: false
     ToggleStage,
     /// Hunkごとの変更を破棄する
-    DiscardHunkChanges { file: String, patch: String },
+    DiscardHunkChanges {
+        file: String,
+        patch: String,
+    },
     /// Hunkごとの変更を破棄の準備
     PrepareDiscardHunk,
     /// 変更を破棄する（`git restore`）
-    DiscardChanges { file: String },
+    DiscardChanges {
+        file: String,
+    },
     /// fileごとの変更を破棄の準備
     PrepareDiscardFile,
     /// スタッシュを保存する（`git stash save`）
@@ -180,8 +195,18 @@ pub enum Message {
     StashPush,
     /// 選択中のスタッシュを適用する（`git stash pop`）
     StashPop,
+    /// 選択中のスタッシュを適用する（`git stash apply`）
+    StashApply,
     /// 選択中のスタッシュを削除する（`git stash drop`）
     StashDrop,
+    /// Cherry-pick
+    CherryPick {
+        hash: String,
+    },
+    PrepareStashApply,
+    PrepareStashPop,
+    PrepareStashDrop,
+    PrepareCherryPick,
     /// 選択中のブランチをチェックアウトする
     Switch,
     /// 選択中のブランチを削除する
@@ -211,4 +236,5 @@ pub enum Operation {
     Amend,
     StashPop,
     StashApply,
+    StashDrop,
 }

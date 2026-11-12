@@ -84,6 +84,7 @@ fn handle_global_evnet(event: &KeyEvent) -> Option<Message> {
         KeyCode::Char('2') => Some(Message::NavigateTo(Screen::File)),
         KeyCode::Char('3') => Some(Message::NavigateTo(Screen::Branch)),
         KeyCode::Char('4') => Some(Message::NavigateTo(Screen::Stash)),
+        KeyCode::Tab => Some(Message::NextScreen),
         _ => None,
     }
 }
@@ -218,14 +219,44 @@ fn handle_confirm_dialog_event(event: &KeyEvent) -> Message {
 fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreenState) -> Message {
     match state.mode {
         Mode::List => match event.code {
-            KeyCode::Char('j') | KeyCode::Down => Message::SelectNext,
-            KeyCode::Char('k') | KeyCode::Up => Message::SelectPrev,
+            KeyCode::Down => {
+                if event.modifiers.contains(KeyModifiers::SHIFT) {
+                    Message::MultiSelectNext
+                } else {
+                    Message::SelectNext
+                }
+            }
+            KeyCode::Up => {
+                if event.modifiers.contains(KeyModifiers::SHIFT) {
+                    Message::MultiSelectPrev
+                } else {
+                    Message::SelectPrev
+                }
+            }
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Char('k') => Message::SelectPrev,
             KeyCode::Char('J') => Message::MultiSelectNext,
             KeyCode::Char('K') => Message::MultiSelectPrev,
             KeyCode::Enter => Message::CommitSelected,
             KeyCode::Char('r') => Message::PrepareReset,
             KeyCode::Char('v') => Message::PrepareRevert,
             KeyCode::Char('e') => Message::OpenCommitDialog(Operation::Amend),
+            KeyCode::Char('u') => {
+                if event.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpUp
+                } else {
+                    Message::None
+                }
+            }
+            KeyCode::Char('d') => {
+                if event.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpDown
+                } else {
+                    Message::None
+                }
+            }
+            KeyCode::PageUp => Message::JumpUp,
+            KeyCode::PageDown => Message::JumpDown,
             _ => Message::None,
         },
         Mode::Detail => match event.code {
@@ -234,6 +265,22 @@ fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreen
             KeyCode::Char('j') => Message::SelectNext,
             KeyCode::Up => Message::SelectPrev,
             KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Char('u') => {
+                if event.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpUp
+                } else {
+                    Message::None
+                }
+            }
+            KeyCode::Char('d') => {
+                if event.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpDown
+                } else {
+                    Message::None
+                }
+            }
+            KeyCode::PageUp => Message::JumpUp,
+            KeyCode::PageDown => Message::JumpDown,
             _ => Message::None,
         },
         Mode::MultiSelect => match event.code {
@@ -241,6 +288,20 @@ fn handle_log_screen_event(event: &KeyEvent, state: &crate::ui::model::LogScreen
             KeyCode::Char('K') => Message::MultiSelectPrev,
             KeyCode::Char('c') => Message::PrepareCombine,
             KeyCode::Esc => Message::ExitMultiSelectMode,
+            KeyCode::Down => {
+                if event.modifiers.contains(KeyModifiers::SHIFT) {
+                    Message::MultiSelectNext
+                } else {
+                    Message::None
+                }
+            }
+            KeyCode::Up => {
+                if event.modifiers.contains(KeyModifiers::SHIFT) {
+                    Message::MultiSelectPrev
+                } else {
+                    Message::None
+                }
+            }
             _ => Message::None,
         },
     }
@@ -259,10 +320,25 @@ fn handle_branch_screen_event(
             KeyCode::Char('k') => Message::SelectPrev,
             KeyCode::Enter => Message::BranchSelected,
             KeyCode::Char('s') => Message::Switch,
-            KeyCode::Char('d') => Message::OpenBranchDeleteDialog,
             KeyCode::Char('n') => Message::OpenBranchCreateDialog,
             KeyCode::Char('M') => Message::OpenMergeDialog,
             KeyCode::Char('B') => Message::PrepareRebase,
+            KeyCode::Char('u') => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpUp
+                } else {
+                    Message::None
+                }
+            }
+            KeyCode::Char('d') => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpDown
+                } else {
+                    Message::OpenBranchDeleteDialog
+                }
+            }
+            KeyCode::PageUp => Message::JumpUp,
+            KeyCode::PageDown => Message::JumpDown,
             _ => Message::None,
         },
         Mode::Detail => match key.code {
@@ -271,6 +347,23 @@ fn handle_branch_screen_event(
             KeyCode::Up => Message::SelectPrev,
             KeyCode::Char('k') => Message::SelectPrev,
             KeyCode::Esc => Message::DetailClosed,
+            KeyCode::Char('u') => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpUp
+                } else {
+                    Message::None
+                }
+            }
+            KeyCode::Char('d') => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpDown
+                } else {
+                    Message::None
+                }
+            }
+            KeyCode::PageUp => Message::JumpUp,
+            KeyCode::PageDown => Message::JumpDown,
+            KeyCode::Char('c') => Message::PrepareCherryPick,
             _ => Message::None,
         },
         _ => Message::None,
@@ -279,10 +372,59 @@ fn handle_branch_screen_event(
 
 /// スタッシュスクリーンの操作
 fn handle_stash_screen_event(
-    _event: &KeyEvent,
-    _state: &crate::ui::model::StashScreenState,
+    key: &KeyEvent,
+    state: &crate::ui::model::StashScreenState,
 ) -> Message {
-    Message::None
+    match state.mode {
+        Mode::List => match key.code {
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Enter => Message::StashSelected,
+            KeyCode::PageUp => Message::JumpUp,
+            KeyCode::PageDown => Message::JumpDown,
+            KeyCode::Char('s') => Message::StashSave,
+            KeyCode::Char('p') => Message::PrepareStashPop,
+            KeyCode::Char('a') => Message::PrepareStashApply,
+            KeyCode::Char('u') => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpUp
+                } else {
+                    Message::None
+                }
+            }
+            KeyCode::Char('d') => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpDown
+                } else {
+                    Message::PrepareStashDrop
+                }
+            }
+            _ => Message::None,
+        },
+        Mode::Detail => match key.code {
+            KeyCode::Esc => Message::DetailClosed,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::PageUp => Message::JumpUp,
+            KeyCode::PageDown => Message::JumpDown,
+            KeyCode::Char('u') => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpUp
+                } else {
+                    Message::None
+                }
+            }
+            KeyCode::Char('d') => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpDown
+                } else {
+                    Message::None
+                }
+            }
+            _ => Message::None,
+        },
+        _ => Message::None,
+    }
 }
 
 /// ファイルスクリーンの操作
@@ -292,23 +434,53 @@ fn handle_file_screen_event(
 ) -> Message {
     match state.focus {
         FileScreenFocus::Files => match event.code {
-            KeyCode::Down => Message::SelectNext,
-            KeyCode::Char('j') => Message::SelectNext,
             KeyCode::Up => Message::SelectPrev,
+            KeyCode::Down => Message::SelectNext,
             KeyCode::Char('k') => Message::SelectPrev,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::PageUp => Message::JumpUp,
+            KeyCode::PageDown => Message::JumpDown,
             KeyCode::Enter => Message::FileSelected,
-            KeyCode::Char('u') => Message::ToggleStage,
             KeyCode::Char('C') => Message::OpenCommitDialog(Operation::Commit),
             KeyCode::Char('!') => Message::PrepareDiscardFile,
+            KeyCode::Char('u') => {
+                if event.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpUp
+                } else {
+                    Message::ToggleStage
+                }
+            }
+            KeyCode::Char('d') => {
+                if event.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpDown
+                } else {
+                    Message::None
+                }
+            }
             _ => Message::None,
         },
         FileScreenFocus::StagedHunks => match event.code {
             KeyCode::Esc => Message::SelectionCleared,
-            KeyCode::Down => Message::SelectNext,
-            KeyCode::Char('j') => Message::SelectNext,
             KeyCode::Up => Message::SelectPrev,
+            KeyCode::Down => Message::SelectNext,
             KeyCode::Char('k') => Message::SelectPrev,
-            KeyCode::Char('u') => Message::ToggleStage,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::PageUp => Message::JumpUp,
+            KeyCode::PageDown => Message::JumpDown,
+            KeyCode::Char('u') => {
+                if event.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpUp
+                } else {
+                    Message::ToggleStage
+                }
+            }
+            KeyCode::Char('d') => {
+                if event.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpDown
+                } else {
+                    Message::None
+                }
+            }
             KeyCode::Char('h') => {
                 if event.modifiers.contains(KeyModifiers::CONTROL) {
                     Message::FocusLeft
@@ -320,11 +492,26 @@ fn handle_file_screen_event(
         },
         FileScreenFocus::UnstagedHunks => match event.code {
             KeyCode::Esc => Message::SelectionCleared,
-            KeyCode::Down => Message::SelectNext,
-            KeyCode::Char('j') => Message::SelectNext,
             KeyCode::Up => Message::SelectPrev,
+            KeyCode::Down => Message::SelectNext,
             KeyCode::Char('k') => Message::SelectPrev,
-            KeyCode::Char('u') => Message::ToggleStage,
+            KeyCode::Char('j') => Message::SelectNext,
+            KeyCode::PageUp => Message::JumpUp,
+            KeyCode::PageDown => Message::JumpDown,
+            KeyCode::Char('u') => {
+                if event.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpUp
+                } else {
+                    Message::ToggleStage
+                }
+            }
+            KeyCode::Char('d') => {
+                if event.modifiers.contains(KeyModifiers::CONTROL) {
+                    Message::JumpDown
+                } else {
+                    Message::None
+                }
+            }
             KeyCode::Char('l') => {
                 if event.modifiers.contains(KeyModifiers::CONTROL) {
                     Message::FocusRight

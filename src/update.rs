@@ -6,6 +6,9 @@
 // difficult to manage, consider separating command dispatch into a dedicated
 // dispatcher.
 
+mod branch;
+mod stash;
+
 use std::{fs, path::PathBuf};
 
 use color_eyre::eyre::{OptionExt, Result, bail};
@@ -25,7 +28,7 @@ use crate::{
     },
     message::{Message, Operation},
     ui::{
-        common::calc_commit_detail_row,
+        common::{self, calc_commit_detail_row},
         model::{
             BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
             BranchMergeDialogState, CombineCommitDialogState, CombineMode, CommandDialogState,
@@ -48,6 +51,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::GitFailed(err) => fail_git(err, app),
         Message::CloseDialog => close_dialog(app),
         Message::NavigateTo(screen) => navigate_to(screen, app),
+        Message::NextScreen => next_screen(app),
         Message::OpenCommandPalette => open_command_palette(app),
         Message::OpenBranchCreateDialog => open_branch_create_dialog(app),
         Message::OpenBranchDeleteDialog => open_branch_delete_dialog(app),
@@ -58,6 +62,8 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::OpenMergeDialog => open_merge_dialog(app),
         Message::SelectNext => select_next(app),
         Message::SelectPrev => select_prev(app),
+        Message::JumpDown => jump_down(app),
+        Message::JumpUp => jump_up(app),
         Message::MultiSelectNext => multi_select_next(app),
         Message::MultiSelectPrev => multi_select_prev(app),
         Message::ExitMultiSelectMode => exit_multi_select_mode(app),
@@ -105,7 +111,18 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::Amend(message) => amend_commit(app, message),
         Message::PrepareCombine => prepare_combine(app),
         Message::Combine(mode) => combine(app, mode),
+        Message::StashSelected => fetch_stash_patch(app),
+        Message::StashPatchFetched(patch_data) => set_stash_patch(app, patch_data),
         Message::Tick => on_tick(app),
+        Message::StashSave => stash::save(app),
+        Message::PrepareStashApply => stash::prepare_ope(app, Operation::StashApply),
+        Message::PrepareStashPop => stash::prepare_ope(app, Operation::StashPop),
+        Message::PrepareStashDrop => stash::prepare_ope(app, Operation::StashDrop),
+        Message::StashApply => stash::handle_stash_ope(app, Operation::StashApply),
+        Message::StashPop => stash::handle_stash_ope(app, Operation::StashPop),
+        Message::StashDrop => stash::handle_stash_ope(app, Operation::StashDrop),
+        Message::CherryPick { hash } => branch::cherry_pick(app, hash),
+        Message::PrepareCherryPick => branch::prepare_cherry_pick(app),
         _ => Ok(()),
     }
 }
@@ -241,6 +258,51 @@ fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Re
 
 fn on_tick(app: &mut Application) -> Result<()> {
     app.app_state.ui_state.frame_next();
+    Ok(())
+}
+
+/// 選択されたスタッシュのpatchを取得する
+fn fetch_stash_patch(app: &mut Application) -> Result<()> {
+    let state = &app.app_state.ui_state.stash_screen_state;
+    let stashes = &app.app_state.repo_state.stashes;
+    let index = state.selection.selected_index;
+    let stash = stashes
+        .get(index)
+        .ok_or_eyre("failed to get target stash")?;
+    if !app.app_state.ui_state.has_process() {
+        runner::exec_load_stash_patch(
+            app.git_service.clone(),
+            app.sender.clone(),
+            stash.id.clone(),
+        );
+    } else {
+        show_has_process_alert(app);
+    }
+
+    Ok(())
+}
+
+/// 取得したpatch data(DiffFile)をUIにセット
+fn set_stash_patch(app: &mut Application, patch_data: Vec<DiffFile>) -> Result<()> {
+    let state = &mut app.app_state.ui_state.stash_screen_state;
+    state.patch_line_count = common::calc_patch_row(&patch_data);
+    state.patch_data = Some(patch_data);
+    state.detail_scroll.init();
+    state.mode = Mode::Detail;
+    Ok(())
+}
+
+fn next_screen(app: &mut Application) -> Result<()> {
+    let arr: [Screen; 4] = [Screen::Log, Screen::File, Screen::Branch, Screen::Stash];
+
+    if let Some(i) = arr
+        .iter()
+        .position(|screen| screen == &app.app_state.ui_state.current_screen)
+    {
+        let screen = arr[(i + 1) % 4];
+        navigate_to(screen, app)?;
+    }
+
     Ok(())
 }
 
@@ -688,7 +750,20 @@ fn select_next(app: &mut Application) -> Result<()> {
                     Mode::MultiSelect => {}
                 };
             }
-            Screen::Stash => {}
+            Screen::Stash => {
+                let state = &mut app.app_state.ui_state.stash_screen_state;
+                match state.mode {
+                    Mode::List => {
+                        let item_count = app.app_state.repo_state.stashes.len();
+                        state.selection.select_next(item_count);
+                    }
+                    Mode::Detail => {
+                        let item_count = state.patch_line_count;
+                        state.detail_scroll.select_next(item_count);
+                    }
+                    _ => {}
+                }
+            }
         };
     }
     Ok(())
@@ -766,8 +841,149 @@ fn select_prev(app: &mut Application) -> Result<()> {
                     Mode::MultiSelect => {}
                 };
             }
-            Screen::Stash => {}
+            Screen::Stash => {
+                let state = &mut app.app_state.ui_state.stash_screen_state;
+                match state.mode {
+                    Mode::List => {
+                        state.selection.select_prev();
+                    }
+                    Mode::Detail => {
+                        state.detail_scroll.select_prev();
+                    }
+                    _ => {}
+                };
+            }
         };
+    }
+    Ok(())
+}
+
+/// カーソルを大きく上に移動
+fn jump_up(app: &mut Application) -> Result<()> {
+    let ui_state = &mut app.app_state.ui_state;
+    match ui_state.current_screen {
+        Screen::Log => {
+            if ui_state.log_screen_state.mode == Mode::List {
+                ui_state.log_screen_state.selection.jump_up();
+            }
+            if ui_state.log_screen_state.mode == Mode::Detail {
+                ui_state.log_screen_state.detail_scroll.jump_up();
+            }
+        }
+        Screen::File => {
+            let screen_state = &mut ui_state.file_screen_state;
+            match screen_state.focus {
+                FileScreenFocus::Files => screen_state.file_select.jump_up(),
+                FileScreenFocus::StagedHunks => screen_state.staged_cursor.jump_up(),
+                FileScreenFocus::UnstagedHunks => screen_state.unstaged_cursor.jump_up(),
+            }
+        }
+        Screen::Branch => {
+            if ui_state.branch_screen_state.mode == Mode::Detail {
+                ui_state.branch_screen_state.detail_selection.jump_up();
+            }
+
+            if ui_state.branch_screen_state.mode == Mode::List {
+                ui_state.branch_screen_state.selection.jump_up();
+            }
+        }
+        Screen::Stash => {
+            let state = &mut app.app_state.ui_state.stash_screen_state;
+            match state.mode {
+                Mode::List => {
+                    state.selection.jump_up();
+                }
+                Mode::Detail => {
+                    state.detail_scroll.jump_up();
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// カーソルを大きく下に移動
+fn jump_down(app: &mut Application) -> Result<()> {
+    let ui_state = &mut app.app_state.ui_state;
+    let repo_state = &app.app_state.repo_state;
+    match ui_state.current_screen {
+        Screen::Log => {
+            if ui_state.log_screen_state.mode == Mode::List {
+                let commits = &repo_state.commits;
+                ui_state.log_screen_state.selection.jump_down(commits.len());
+            }
+            if ui_state.log_screen_state.mode == Mode::Detail {
+                let item_count = ui_state.log_screen_state.detail_len;
+                ui_state
+                    .log_screen_state
+                    .detail_scroll
+                    .jump_down(item_count);
+            }
+        }
+        Screen::File => {
+            let screen_state = &mut ui_state.file_screen_state;
+            let files = &repo_state.files;
+            match screen_state.focus {
+                FileScreenFocus::Files => {
+                    let item_count = repo_state.files.len();
+                    screen_state.file_select.jump_down(item_count);
+                }
+                FileScreenFocus::StagedHunks => {
+                    let file_view = screen_state
+                        .get_selected_staged_view(files)
+                        .ok_or_eyre("failed selected staged file view")?;
+                    let item_count: usize = file_view
+                        .file
+                        .hunks
+                        .iter()
+                        .map(|hunk| hunk.lines.len() + 1)
+                        .sum();
+                    screen_state.staged_cursor.jump_down(item_count);
+                }
+                FileScreenFocus::UnstagedHunks => {
+                    let file_view = screen_state
+                        .get_selected_unstaged_view(files)
+                        .ok_or_eyre("failed selected staged file view")?;
+                    let item_count: usize = file_view
+                        .file
+                        .hunks
+                        .iter()
+                        .map(|hunk| hunk.lines.len() + 1)
+                        .sum();
+                    screen_state.unstaged_cursor.jump_down(item_count);
+                }
+            }
+        }
+        Screen::Branch => {
+            if ui_state.branch_screen_state.mode == Mode::Detail {
+                if let Some(commits) = &ui_state.branch_screen_state.commits {
+                    ui_state
+                        .branch_screen_state
+                        .detail_selection
+                        .jump_down(commits.len());
+                }
+            }
+
+            if ui_state.branch_screen_state.mode == Mode::List {
+                let item_count = repo_state.branches.len();
+                ui_state.branch_screen_state.selection.jump_down(item_count);
+            }
+        }
+        Screen::Stash => {
+            let state = &mut app.app_state.ui_state.stash_screen_state;
+            match state.mode {
+                Mode::List => {
+                    let item_count = app.app_state.repo_state.stashes.len();
+                    state.selection.jump_down(item_count);
+                }
+                Mode::Detail => {
+                    let item_count = state.patch_line_count;
+                    state.detail_scroll.jump_down(item_count);
+                }
+                _ => {}
+            }
+        }
     }
     Ok(())
 }
@@ -872,6 +1088,9 @@ fn close_detail(app: &mut Application) -> Result<()> {
         }
         Screen::Branch => {
             state.branch_screen_state.mode = Mode::List;
+        }
+        Screen::Stash => {
+            state.stash_screen_state.mode = Mode::List;
         }
         _ => {}
     };

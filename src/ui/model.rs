@@ -76,6 +76,10 @@ pub struct ListSelection {
 }
 
 impl ListSelection {
+    pub fn init(&mut self) {
+        self.selected_index = 0;
+    }
+
     pub fn select_next(&mut self, item_count: usize) {
         if item_count == 0 {
             self.selected_index = 0;
@@ -98,6 +102,23 @@ impl ListSelection {
         } else if self.selected_index >= item_count {
             self.selected_index = item_count - 1;
         }
+    }
+
+    pub fn jump_down(&mut self, item_count: usize) {
+        if item_count == 0 {
+            self.selected_index = 0;
+            self.scroll_offset = 0;
+            return;
+        }
+        if self.selected_index + 10 < item_count {
+            self.selected_index += 10;
+        } else {
+            self.selected_index = item_count - 1;
+        }
+    }
+
+    pub fn jump_up(&mut self) {
+        self.selected_index = self.selected_index.saturating_sub(10);
     }
 }
 
@@ -163,6 +184,7 @@ pub struct FileScreenState {
     pub unstaged_view: Vec<DiffFileView>,
     pub staged_view: Vec<DiffFileView>,
     pub pending_hunk_focus: Option<PendingHunkFocus>,
+    pub list_state: ListState,
 }
 
 impl FileScreenState {
@@ -233,6 +255,8 @@ pub struct BranchScreenState {
     pub detail_selection: ListSelection,
     pub detail_len: usize,
     pub commits: Option<Vec<Commit>>,
+    pub list_state: ListState,
+    pub commit_list_state: ListState,
 }
 
 impl ScreenState for BranchScreenState {
@@ -246,8 +270,12 @@ impl ScreenState for BranchScreenState {
 #[derive(Debug, Default)]
 pub struct StashScreenState {
     pub selection: ListSelection,
-    pub focus: Focus,
-    pub detail_scroll: usize,
+    pub mode: Mode,
+    pub list_state: ListState,
+    pub detail_scroll: ListSelection,
+    pub patch_data: Option<Vec<DiffFile>>,
+    pub patch_line_count: usize,
+    pub save_message: Option<String>,
 }
 
 // Dialog State

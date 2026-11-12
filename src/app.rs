@@ -89,7 +89,7 @@ fn run_loop(terminal: &mut DefaultTerminal, mut app: Application) -> Result<()> 
         };
         let _ = update(message, &mut app)?;
         // TODO: イベントを受信する度に描画が発生する。Tickを受信すると、その度に描画が走るのでそれを防ぐ
-        let _ = terminal.draw(|frame| ui::render(frame, &mut app));
+        terminal.draw(|frame| ui::render(frame, &mut app))?;
     }
     Ok(())
 }

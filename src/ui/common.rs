@@ -144,6 +144,21 @@ pub fn calc_commit_detail_row(commit_detail: &CommitDetail, commit: &Commit) -> 
     header_len + message_body_len + stat_len + file_cnt + hunk_header_cnt + total_hunks
 }
 
+pub fn calc_patch_row(files: &[DiffFile]) -> usize {
+    let file_cnt = files.len();
+    let hunk_header_cnt = files.iter().map(|file| file.hunks.len()).sum::<usize>();
+    let total_hunks = files
+        .iter()
+        .map(|file| {
+            file.hunks
+                .iter()
+                .map(|hunk| hunk.lines.len())
+                .sum::<usize>()
+        })
+        .sum::<usize>();
+    file_cnt + hunk_header_cnt + total_hunks
+}
+
 /// Hunk Headerの表示用Lineを生成
 pub fn create_hunk_header(header: &HunkHeader) -> Line<'_> {
     let line = format!(
