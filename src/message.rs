@@ -199,9 +199,14 @@ pub enum Message {
     StashApply,
     /// 選択中のスタッシュを削除する（`git stash drop`）
     StashDrop,
+    /// Cherry-pick
+    CherryPick {
+        hash: String,
+    },
     PrepareStashApply,
     PrepareStashPop,
     PrepareStashDrop,
+    PrepareCherryPick,
     /// 選択中のブランチをチェックアウトする
     Switch,
     /// 選択中のブランチを削除する

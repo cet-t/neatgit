@@ -256,6 +256,13 @@ impl GitService {
         let repo_state = self.load_repository_state()?;
         Ok(ServiceResult { repo_state, output })
     }
+
+    /// cherry pick機能を提供する
+    pub fn cherry_pick(&self, hash: &str) -> Result<ServiceResult> {
+        let output = command::cherry_pick(&self.root_path, hash)?;
+        let repo_state = self.load_repository_state()?;
+        Ok(ServiceResult { repo_state, output })
+    }
 }
 
 #[derive(Debug)]
