@@ -20,7 +20,7 @@ impl RepositoryState {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Commit {
     pub hash: String,
     pub parents: Vec<String>,

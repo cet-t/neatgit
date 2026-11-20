@@ -3,6 +3,7 @@ name = "yagit"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85.0"
+default-run = "yagit"
 
 
 [dependencies]

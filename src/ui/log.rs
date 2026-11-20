@@ -16,15 +16,17 @@ use crate::{
             calc_stat_bar, create_diff_file_lines, create_marge_line, create_stat_line,
             create_stat_summary,
         },
+        graph::Graph,
         model::Mode,
     },
 };
 
 pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
     let screen_state = &mut app.app_state.ui_state.log_screen_state;
+    let graph_engin = &mut screen_state.graph_engin;
     let [left, right] =
         Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(area);
-    let items = create_commit_list(&app.app_state.repo_state.commits);
+    let items = create_commit_list(graph_engin, &app.app_state.repo_state.commits);
     let list = List::new(items)
         .block(
             Block::bordered()
@@ -66,7 +68,12 @@ pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
             (Some(f), Some(t)) => {
                 let from = f.min(t);
                 let to = f.max(t);
-                let items = create_select_commit_list(&app.app_state.repo_state.commits, from, to);
+                let items = create_select_commit_list(
+                    graph_engin,
+                    &app.app_state.repo_state.commits,
+                    from,
+                    to,
+                );
                 let list = List::new(items)
                     .block(
                         Block::bordered()
@@ -138,14 +145,19 @@ pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
 }
 
 /// CommitsからList表示用のListItemの配列を作成
-fn create_commit_list(commits: &[Commit]) -> Vec<ListItem<'_>> {
+fn create_commit_list<'a>(graph_engin: &mut Graph, commits: &'a [Commit]) -> Vec<ListItem<'a>> {
     commits
         .iter()
-        .map(|x| ListItem::from(Line::from(create_commit_line(x))))
+        .map(|x| ListItem::from(Line::from(create_commit_line(graph_engin, x))))
         .collect()
 }
 
-fn create_select_commit_list(commits: &[Commit], from: usize, to: usize) -> Vec<ListItem<'_>> {
+fn create_select_commit_list<'a>(
+    graph_engin: &'a mut Graph,
+    commits: &'a [Commit],
+    from: usize,
+    to: usize,
+) -> Vec<ListItem<'a>> {
     commits
         .iter()
         .enumerate()
@@ -165,23 +177,33 @@ fn create_select_commit_list(commits: &[Commit], from: usize, to: usize) -> Vec<
                     )
                 }
             } else {
-                ListItem::from(Line::from(create_commit_line(commit)))
+                ListItem::from(Line::from(create_commit_line(graph_engin, commit)))
             }
         })
         .collect()
 }
 
 /// コミットの表示行を作成
-fn create_commit_line<'a>(commit: &'a Commit) -> Vec<Span<'a>> {
-    let vec: Vec<Span<'_>> = vec![
+fn create_commit_line<'a>(graph_engin: &mut Graph, commit: &'a Commit) -> Vec<Span<'a>> {
+    let mut vec: Vec<Span<'_>> = vec![
         Span::from(&commit.hash[..8]).blue(),
         Span::from(" "),
         Span::from(&commit.time).yellow(),
         Span::from(" "),
         Span::from(&commit.author),
         Span::from(" "),
-        Span::from(&commit.message),
     ];
+
+    let mut vec2: Vec<Span<'_>> = vec![Span::from(" "), Span::from(&commit.message)];
+
+    vec.append(&mut create_graph_row(graph_engin, commit));
+    vec.append(&mut vec2);
+    vec
+}
+
+fn create_graph_row<'a>(graph_engin: &mut Graph, commit: &'a Commit) -> Vec<Span<'a>> {
+    let glyphs = graph_engin.create_glyphs(commit);
+    let vec = glyphs.into_iter().map(|glyph| Span::from(glyph)).collect();
     vec
 }
 
