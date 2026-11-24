@@ -8,6 +8,7 @@ use crate::{
         Commit, CommitDetail, DiffFile, FileStatus, GitFile, OperationState, RepositoryState,
     },
     message::{Message, Operation},
+    ui::graph::Graph,
 };
 
 // UIの状態を保持する構造体
@@ -134,6 +135,7 @@ pub struct LogScreenState {
     pub select_to: Option<usize>,
     pub list_state: ListState,
     pub detail_list_state: ListState,
+    pub graph_engin: Graph,
 }
 
 impl LogScreenState {

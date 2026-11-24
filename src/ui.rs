@@ -13,6 +13,7 @@ pub mod common;
 pub mod dialog;
 pub mod file;
 pub mod footer;
+pub mod graph;
 pub mod guide;
 pub mod header;
 pub mod history;
