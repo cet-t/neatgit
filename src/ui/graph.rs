@@ -4,8 +4,25 @@ use crate::git::model::Commit;
 
 #[derive(Debug, Default, Clone)]
 pub struct Cell {
-    pub is_merge: bool,
+    // コミットの種類
     pub is_commit: bool,
+    pub is_root: bool,
+
+    // 水平方向に伸びることが可能なエリア
+    pub is_merge_row: bool,
+    pub is_shift_left_row: bool,
+
+    // 上下左右の接続
+    pub connect_top: bool,
+    pub connect_bottom: bool,
+    pub connect_right: bool,
+    pub connect_left: bool,
+
+    // コーナー
+    pub shift_left_corner: bool,
+    pub marge_corner: bool,
+
+    // コミットハッシュ
     pub commit_hash: Option<String>,
 }
 
@@ -71,6 +88,19 @@ impl CommitRow {
         }
         self.cells.len()
     }
+
+    /// 空白のセルを右隣のハッシュで埋める
+    pub fn fill_empty_cell(&mut self) {
+        let Some(last) = self.cells.len().checked_sub(1) else {
+            return;
+        };
+
+        for n in (0..last).rev() {
+            if !self.cells[n].has_hash() {
+                self.cells[n] = self.cells[n + 1].clone();
+            }
+        }
+    }
 }
 
 pub enum GraphGlyph {
@@ -114,6 +144,8 @@ impl Graph {
     fn regist_commit(&mut self, commit: &Commit) {
         self.lane_pos = self.current_row.find_position_by_hash(&commit.hash);
         self.regist_parent(commit);
+        // TODO: 重複削除・空白セル埋め
+        // self.next_row.fill_empty_cell();
     }
 
     /// 親コミットを登録
@@ -162,21 +194,64 @@ impl Graph {
 
     /// セルの状態更新
     fn update_cell_state(&mut self) {
-        for (index, cell) in self.current_row.cells.iter_mut().enumerate() {
-            cell.is_commit = self.lane_pos == index;
-            cell.is_merge = self.parents.len() > 1;
+        let row = &mut self.current_row;
+
+        mark_upward_path(row, self.lane_pos);
+        mark_marge_path(row, self.lane_pos, &self.parents);
+
+        for index in 0..row.cells.len() {
+            row.cells[index].is_commit = self.lane_pos == index;
+            row.cells[index].is_root = self.parents.len() < 1;
+            row.cells[index].connect_top = is_connect_top(&self.prev_row, index);
+            row.cells[index].connect_bottom = is_connect_bottom(&self.next_row, row, index);
+            row.cells[index].connect_left = is_connect_left(row, index);
+            row.cells[index].connect_right = is_connect_right(row, index);
         }
     }
 
     ///  セルをグリフに変換
     fn cell_to_glyph(&self, cell: &Cell) -> String {
-        if cell.is_merge && cell.is_commit {
-            return " M".to_string();
-        }
         if cell.is_commit {
-            return " O".to_string();
+            if cell.is_merge_row {
+                return " M".to_string()
+            }
+            if cell.is_root {
+                return " R".to_string()
+            }
+            return " O".to_string()
         }
-        "[]".to_string()
+        if !cell.connect_top && cell.connect_bottom && cell.connect_left && !cell.connect_right && cell.is_merge_row {
+            return "─╮".to_string();
+        }
+        if cell.connect_top && cell.connect_left && !cell.connect_right && !cell.connect_bottom && cell.is_shift_left_row {
+            return "─╯".to_string();
+        }
+        if  cell.connect_top && cell.connect_left && !cell.connect_right && cell.connect_bottom && cell.is_merge_row && cell.is_shift_left_row {
+            return "─┤".to_string();
+        }
+        // if  cell.connect_top && cell.connect_left && !cell.connect_right && cell.connect_bottom && cell.is_merge_row && !cell.is_shift_left_row {
+        //     return "─│".to_string();
+        // }
+        if cell.connect_top && cell.connect_left && cell.connect_right && cell.connect_bottom && cell.is_shift_left_row && cell.is_merge_row {
+            return "─┼".to_string();
+        }
+        if cell.connect_top && cell.connect_left && cell.connect_right && cell.connect_bottom && (cell.is_merge_row || cell.is_shift_left_row) {
+            return "─│".to_string();
+        }
+        if !cell.connect_top && !cell.connect_bottom && cell.connect_left && cell.connect_right {
+            return "──".to_string();
+        }
+        if cell.connect_top && !cell.connect_bottom && cell.connect_right && cell.connect_left {
+            return "─┴".to_string();
+        }
+        if !cell.connect_top && cell.connect_bottom && cell.connect_right && cell.connect_left {
+            return "─┬".to_string();
+        }
+        if cell.connect_top && cell.connect_bottom && !cell.connect_right && !cell.connect_left {
+            return " │".to_string();
+        }
+        if let Some(hash) = &cell.commit_hash {format!("{}", &hash[0..2])} else {"  ".to_string()}
+        // if cell.connect_right {format!("00")} else {"[]".to_string()}
     }
 
     /// 行の世代交代を行なう
@@ -197,3 +272,99 @@ impl Graph {
         }
     }
 }
+
+fn is_connect_top(prev_row: &CommitRow, pos: usize) -> bool {
+    if let Some(cell) = prev_row.cells.get(pos) {
+        if !cell.has_hash() {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_connect_bottom(next_row: &CommitRow, row: &CommitRow, pos: usize) -> bool {
+    if row.cells[pos].is_root {
+        return false;
+    }
+    if let Some(cell) = next_row.cells.get(pos) {
+        if !cell.has_hash() {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_connect_right(row: &CommitRow, pos: usize) -> bool {
+    if pos == row.cells.len() - 1 {
+        return false;
+    }
+
+    if !(row.cells[pos].is_shift_left_row || row.cells[pos].is_merge_row) {
+        return false;
+    }
+
+    if let Some(cell) = row.cells.get(pos + 1) {
+        if cell.is_shift_left_row || cell.is_merge_row { 
+            return true;
+        }
+        if !cell.has_hash() {
+            return false;
+        }
+    }
+
+    false
+}
+
+fn is_connect_left(row: &CommitRow, pos: usize) -> bool {
+    // 左端だった場合
+    if pos <= 0 {
+        return false;
+    }
+    if let Some(cell) = row.cells.get(pos - 1) {
+        if cell.is_shift_left_row || cell.is_merge_row {
+            if cell.shift_left_corner {
+                return false
+            }
+            return true;
+        }
+        if !cell.has_hash() {
+            return false;
+        }
+    }
+
+    false
+}
+
+/// コミットから立ち上りのルートに印をつける
+fn mark_upward_path(row: &mut CommitRow, commit_pos: usize) {
+    let commit_hash = &row.cells[commit_pos].commit_hash;
+    let Some(pos) = row.cells.iter().rposition(|cell| cell.commit_hash == *commit_hash) else {
+        return;
+    };
+
+    if pos > commit_pos {
+        for n in commit_pos..=pos {
+            row.cells[n].is_shift_left_row = true;
+            if n == pos {
+                row.cells[n].shift_left_corner = true;
+            }
+        }
+    }
+}
+
+/// マージラインから水平に伸びるラインに印をつける
+fn mark_marge_path(row: &mut CommitRow, commit_pos: usize, parents: &[String]) {
+    if parents.len() > 1 {
+        let size = row.cells.len();
+        if commit_pos < size {
+            for n in commit_pos..size {
+                row.cells[n].is_merge_row = true;
+                // コーナー処理
+                if n == size -1 {
+                    row.cells[n].marge_corner = true;
+                }
+            }
+        }
+    }
+}
+
