@@ -124,11 +124,11 @@ pub struct Graph {
 #[derive(Debug)]
 pub struct Glyph {
     pub shape: String,
-    pub color: Color,
+    pub color: GraphColor,
 }
 
 impl Glyph {
-    pub fn new(shape: &str, color: Color) -> Self {
+    pub fn new(shape: &str, color: GraphColor) -> Self {
         Self {
             shape: shape.to_string(),
             color,
@@ -137,7 +137,7 @@ impl Glyph {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub enum Color {
+pub enum GraphColor {
     Red,
     Blue,
     Green,
@@ -147,15 +147,15 @@ pub enum Color {
     None,
 }
 
-impl From<usize> for Color {
+impl From<usize> for GraphColor {
     fn from(index: usize) -> Self {
-        let pallet: [Color; 6] = [
-            Color::Magenta,
-            Color::Yellow,
-            Color::Cyan,
-            Color::Blue,
-            Color::Green,
-            Color::Red,
+        let pallet: [GraphColor; 6] = [
+            GraphColor::Magenta,
+            GraphColor::Yellow,
+            GraphColor::Cyan,
+            GraphColor::Blue,
+            GraphColor::Green,
+            GraphColor::Red,
         ];
         pallet[index % pallet.len()]
     }
@@ -167,6 +167,10 @@ impl Graph {
         let cells = self.generate_cells(commit);
         let glyphs: Vec<Glyph> = cells.iter().map(|cell| self.cell_to_glyph(cell)).collect();
         glyphs
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
     }
 
     /// セルの生成
@@ -255,12 +259,12 @@ impl Graph {
     fn cell_to_glyph(&self, cell: &Cell) -> Glyph {
         if cell.is_commit {
             if cell.is_merge_row {
-                return Glyph::new(" ◉", Color::Blue);
+                return Glyph::new(" ◉", GraphColor::Blue);
             }
             if cell.is_root {
-                return Glyph::new(" ○", Color::Blue);
+                return Glyph::new(" ○", GraphColor::Blue);
             }
-            return Glyph::new(" ￭", Color::Blue);
+            return Glyph::new(" ￭", GraphColor::Blue);
         }
         if !cell.connect_top
             && cell.connect_bottom
@@ -268,7 +272,7 @@ impl Graph {
             && !cell.connect_right
             && cell.is_merge_row
         {
-            return Glyph::new("─╮", Color::from(cell.color_index));
+            return Glyph::new("─╮", GraphColor::from(cell.color_index));
         }
         if cell.connect_top
             && !cell.connect_bottom
@@ -276,7 +280,7 @@ impl Graph {
             && !cell.connect_right
             && cell.is_upward_path
         {
-            return Glyph::new("─╯", Color::from(cell.color_index));
+            return Glyph::new("─╯", GraphColor::from(cell.color_index));
         }
         if cell.connect_top
             && cell.connect_bottom
@@ -285,7 +289,7 @@ impl Graph {
             && cell.is_merge_row
             && cell.is_upward_path
         {
-            return Glyph::new("─┤", Color::from(cell.color_index));
+            return Glyph::new("─┤", GraphColor::from(cell.color_index));
         }
         if cell.connect_top
             && cell.connect_bottom
@@ -294,7 +298,7 @@ impl Graph {
             && cell.is_upward_path
             && cell.is_merge_row
         {
-            return Glyph::new("─┼", Color::from(cell.color_index));
+            return Glyph::new("─┼", GraphColor::from(cell.color_index));
         }
         if cell.connect_top
             && cell.connect_bottom
@@ -302,21 +306,21 @@ impl Graph {
             && cell.connect_right
             && (cell.is_merge_row || cell.is_upward_path)
         {
-            return Glyph::new("─│", Color::from(cell.color_index));
+            return Glyph::new("─│", GraphColor::from(cell.color_index));
         }
         if !cell.connect_top && !cell.connect_bottom && cell.connect_left && cell.connect_right {
-            return Glyph::new("──", Color::from(cell.color_index));
+            return Glyph::new("──", GraphColor::from(cell.color_index));
         }
         if cell.connect_top && !cell.connect_bottom && cell.connect_right && cell.connect_left {
-            return Glyph::new("─┴", Color::from(cell.color_index));
+            return Glyph::new("─┴", GraphColor::from(cell.color_index));
         }
         if !cell.connect_top && cell.connect_bottom && cell.connect_right && cell.connect_left {
-            return Glyph::new("─┬", Color::from(cell.color_index));
+            return Glyph::new("─┬", GraphColor::from(cell.color_index));
         }
         if cell.connect_top && cell.connect_bottom && !cell.connect_right && !cell.connect_left {
-            return Glyph::new(" │", Color::from(cell.color_index));
+            return Glyph::new(" │", GraphColor::from(cell.color_index));
         }
-        Glyph::new("  ", Color::None)
+        Glyph::new("  ", GraphColor::None)
     }
 
     /// 行の世代交代を行なう

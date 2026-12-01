@@ -11,10 +11,11 @@ use ratatui::{
 use crate::{
     app::Application,
     git::model::Branch,
-    ui::{common, model::Mode},
+    ui::{common, graph::Graph, model::Mode},
 };
 
 pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
+    let mut graph_engin = Graph::default();
     let state = &mut app.app_state.ui_state.branch_screen_state;
     // レイアウト設定
     let [left, right] =
@@ -46,7 +47,10 @@ pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
             frame.render_stateful_widget(branch_list, area, &mut list_state);
         }
         Mode::Detail => {
-            let commits = common::create_commit_list(state.commits.as_deref().unwrap_or_default());
+            let commits = common::create_commit_list(
+                &mut graph_engin,
+                state.commits.as_deref().unwrap_or_default(),
+            );
             let item_count = commits.len();
             let commit_list = List::new(commits)
                 .block(

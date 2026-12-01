@@ -1,7 +1,7 @@
 //! UI表示に共通の処理を行なうモジュール
 
 use ratatui::{
-    style::Stylize,
+    style::{Style, Stylize},
     text::{Line, Span},
     widgets::ListItem,
 };
@@ -9,7 +9,10 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::{
     git::model::{Commit, CommitDetail, DiffFile, DiffLineKind, DiffStat, Hunk, HunkHeader},
-    ui::model::StatLine,
+    ui::{
+        graph::{Graph, GraphColor},
+        model::StatLine,
+    },
 };
 
 const MAX_GRAPH_WIDTH: usize = 50; // スタットグラフの最大表示幅
@@ -293,26 +296,51 @@ pub fn create_diff_file_lines(file: &DiffFile) -> Vec<Line<'_>> {
     lines
 }
 
-/// CommitsからList表示用のListItemの配列を作成
-pub fn create_commit_list(commits: &[Commit]) -> Vec<ListItem<'_>> {
+pub fn create_commit_list<'a>(graph_engin: &mut Graph, commits: &'a [Commit]) -> Vec<ListItem<'a>> {
     commits
         .iter()
-        .map(|x| ListItem::from(Line::from(create_commit_line(x))))
+        .map(|x| ListItem::from(Line::from(create_commit_line(graph_engin, x))))
         .collect()
 }
 
+/// CommitsからList表示用のListItemの配列を作成
+fn create_graph_row<'a>(graph_engin: &mut Graph, commit: &'a Commit) -> Vec<Span<'a>> {
+    let glyphs = graph_engin.create_glyphs(commit);
+    let vec = glyphs
+        .into_iter()
+        .map(|glyph| Span::from(glyph.shape).style(color_to_style(glyph.color)))
+        .collect();
+    vec
+}
+
 /// コミットの表示行を作成
-pub fn create_commit_line<'a>(commit: &'a Commit) -> Vec<Span<'a>> {
-    let vec: Vec<Span<'_>> = vec![
-        Span::from(&commit.hash[..8]).blue(),
+pub fn create_commit_line<'a>(graph_engin: &mut Graph, commit: &'a Commit) -> Vec<Span<'a>> {
+    let mut vec: Vec<Span<'_>> = vec![
+        Span::from(&commit.hash[..7]).blue(),
         Span::from(" "),
         Span::from(&commit.time).yellow(),
         Span::from(" "),
         Span::from(&commit.author),
         Span::from(" "),
-        Span::from(&commit.message),
     ];
+
+    let mut message: Vec<Span<'_>> = vec![Span::from(" "), Span::from(&commit.message)];
+
+    vec.append(&mut create_graph_row(graph_engin, commit));
+    vec.append(&mut message);
     vec
+}
+
+fn color_to_style(color: GraphColor) -> Style {
+    match color {
+        GraphColor::Red => Style::default().red(),
+        GraphColor::Blue => Style::default().blue(),
+        GraphColor::Green => Style::default().green(),
+        GraphColor::Cyan => Style::default().cyan(),
+        GraphColor::Magenta => Style::default().magenta(),
+        GraphColor::Yellow => Style::default().yellow(),
+        _ => Style::default(),
+    }
 }
 
 #[cfg(test)]
