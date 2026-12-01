@@ -10,7 +10,7 @@ pub struct Cell {
 
     // 水平方向に伸びることが可能なエリア
     pub is_merge_row: bool,
-    pub is_shift_left_row: bool,
+    pub is_upward_path: bool,
 
     // 上下左右の接続
     pub connect_top: bool,
@@ -19,11 +19,14 @@ pub struct Cell {
     pub connect_left: bool,
 
     // コーナー
-    pub shift_left_corner: bool,
+    pub upward_corner: bool,
     pub marge_corner: bool,
 
     // コミットハッシュ
     pub commit_hash: Option<String>,
+
+    // 配線の色番号
+    pub color_index: usize,
 }
 
 impl Cell {
@@ -103,10 +106,6 @@ impl CommitRow {
     }
 }
 
-pub enum GraphGlyph {
-    Vertical,
-}
-
 #[derive(Debug)]
 pub struct CommitView {
     pub commit: Commit,
@@ -122,11 +121,51 @@ pub struct Graph {
     pub parents: Vec<String>,
 }
 
+#[derive(Debug)]
+pub struct Glyph {
+    pub shape: String,
+    pub color: Color,
+}
+
+impl Glyph {
+    pub fn new(shape: &str, color: Color) -> Self {
+        Self {
+            shape: shape.to_string(),
+            color,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Color {
+    Red,
+    Blue,
+    Green,
+    Yellow,
+    Magenta,
+    Cyan,
+    None,
+}
+
+impl From<usize> for Color {
+    fn from(index: usize) -> Self {
+        let pallet: [Color; 6] = [
+            Color::Magenta,
+            Color::Yellow,
+            Color::Cyan,
+            Color::Blue,
+            Color::Green,
+            Color::Red,
+        ];
+        pallet[index % pallet.len()]
+    }
+}
+
 impl Graph {
     /// グラフ描画に必要なデータセットを作成する
-    pub fn create_glyphs(&mut self, commit: &Commit) -> Vec<String> {
+    pub fn create_glyphs(&mut self, commit: &Commit) -> Vec<Glyph> {
         let cells = self.generate_cells(commit);
-        let glyphs: Vec<String> = cells.iter().map(|cell| self.cell_to_glyph(cell)).collect();
+        let glyphs: Vec<Glyph> = cells.iter().map(|cell| self.cell_to_glyph(cell)).collect();
         glyphs
     }
 
@@ -207,51 +246,77 @@ impl Graph {
             row.cells[index].connect_left = is_connect_left(row, index);
             row.cells[index].connect_right = is_connect_right(row, index);
         }
+
+        let merge_corner_pos = row.cells.iter().rposition(|cell| cell.marge_corner);
+        let upward_corner_pos = row.cells.iter().rposition(|cell| cell.upward_corner);
+        assign_color_indices(row, merge_corner_pos, upward_corner_pos);
     }
 
-    ///  セルをグリフに変換
-    fn cell_to_glyph(&self, cell: &Cell) -> String {
+    fn cell_to_glyph(&self, cell: &Cell) -> Glyph {
         if cell.is_commit {
             if cell.is_merge_row {
-                return " M".to_string()
+                return Glyph::new(" ◉", Color::Blue);
             }
             if cell.is_root {
-                return " R".to_string()
+                return Glyph::new(" ○", Color::Blue);
             }
-            return " O".to_string()
+            return Glyph::new(" ￭", Color::Blue);
         }
-        if !cell.connect_top && cell.connect_bottom && cell.connect_left && !cell.connect_right && cell.is_merge_row {
-            return "─╮".to_string();
+        if !cell.connect_top
+            && cell.connect_bottom
+            && cell.connect_left
+            && !cell.connect_right
+            && cell.is_merge_row
+        {
+            return Glyph::new("─╮", Color::from(cell.color_index));
         }
-        if cell.connect_top && cell.connect_left && !cell.connect_right && !cell.connect_bottom && cell.is_shift_left_row {
-            return "─╯".to_string();
+        if cell.connect_top
+            && !cell.connect_bottom
+            && cell.connect_left
+            && !cell.connect_right
+            && cell.is_upward_path
+        {
+            return Glyph::new("─╯", Color::from(cell.color_index));
         }
-        if  cell.connect_top && cell.connect_left && !cell.connect_right && cell.connect_bottom && cell.is_merge_row && cell.is_shift_left_row {
-            return "─┤".to_string();
+        if cell.connect_top
+            && cell.connect_bottom
+            && cell.connect_left
+            && !cell.connect_right
+            && cell.is_merge_row
+            && cell.is_upward_path
+        {
+            return Glyph::new("─┤", Color::from(cell.color_index));
         }
-        // if  cell.connect_top && cell.connect_left && !cell.connect_right && cell.connect_bottom && cell.is_merge_row && !cell.is_shift_left_row {
-        //     return "─│".to_string();
-        // }
-        if cell.connect_top && cell.connect_left && cell.connect_right && cell.connect_bottom && cell.is_shift_left_row && cell.is_merge_row {
-            return "─┼".to_string();
+        if cell.connect_top
+            && cell.connect_bottom
+            && cell.connect_left
+            && cell.connect_right
+            && cell.is_upward_path
+            && cell.is_merge_row
+        {
+            return Glyph::new("─┼", Color::from(cell.color_index));
         }
-        if cell.connect_top && cell.connect_left && cell.connect_right && cell.connect_bottom && (cell.is_merge_row || cell.is_shift_left_row) {
-            return "─│".to_string();
+        if cell.connect_top
+            && cell.connect_bottom
+            && cell.connect_left
+            && cell.connect_right
+            && (cell.is_merge_row || cell.is_upward_path)
+        {
+            return Glyph::new("─│", Color::from(cell.color_index));
         }
         if !cell.connect_top && !cell.connect_bottom && cell.connect_left && cell.connect_right {
-            return "──".to_string();
+            return Glyph::new("──", Color::from(cell.color_index));
         }
         if cell.connect_top && !cell.connect_bottom && cell.connect_right && cell.connect_left {
-            return "─┴".to_string();
+            return Glyph::new("─┴", Color::from(cell.color_index));
         }
         if !cell.connect_top && cell.connect_bottom && cell.connect_right && cell.connect_left {
-            return "─┬".to_string();
+            return Glyph::new("─┬", Color::from(cell.color_index));
         }
         if cell.connect_top && cell.connect_bottom && !cell.connect_right && !cell.connect_left {
-            return " │".to_string();
+            return Glyph::new(" │", Color::from(cell.color_index));
         }
-        if let Some(hash) = &cell.commit_hash {format!("{}", &hash[0..2])} else {"  ".to_string()}
-        // if cell.connect_right {format!("00")} else {"[]".to_string()}
+        Glyph::new("  ", Color::None)
     }
 
     /// 行の世代交代を行なう
@@ -299,12 +364,12 @@ fn is_connect_right(row: &CommitRow, pos: usize) -> bool {
         return false;
     }
 
-    if !(row.cells[pos].is_shift_left_row || row.cells[pos].is_merge_row) {
+    if !(row.cells[pos].is_upward_path || row.cells[pos].is_merge_row) {
         return false;
     }
 
     if let Some(cell) = row.cells.get(pos + 1) {
-        if cell.is_shift_left_row || cell.is_merge_row { 
+        if cell.is_upward_path || cell.is_merge_row {
             return true;
         }
         if !cell.has_hash() {
@@ -321,9 +386,9 @@ fn is_connect_left(row: &CommitRow, pos: usize) -> bool {
         return false;
     }
     if let Some(cell) = row.cells.get(pos - 1) {
-        if cell.is_shift_left_row || cell.is_merge_row {
-            if cell.shift_left_corner {
-                return false
+        if cell.is_upward_path || cell.is_merge_row {
+            if cell.upward_corner {
+                return false;
             }
             return true;
         }
@@ -338,21 +403,25 @@ fn is_connect_left(row: &CommitRow, pos: usize) -> bool {
 /// コミットから立ち上りのルートに印をつける
 fn mark_upward_path(row: &mut CommitRow, commit_pos: usize) {
     let commit_hash = &row.cells[commit_pos].commit_hash;
-    let Some(pos) = row.cells.iter().rposition(|cell| cell.commit_hash == *commit_hash) else {
+    let Some(pos) = row
+        .cells
+        .iter()
+        .rposition(|cell| cell.commit_hash == *commit_hash)
+    else {
         return;
     };
 
     if pos > commit_pos {
         for n in commit_pos..=pos {
-            row.cells[n].is_shift_left_row = true;
+            row.cells[n].is_upward_path = true;
             if n == pos {
-                row.cells[n].shift_left_corner = true;
+                row.cells[n].upward_corner = true;
             }
         }
     }
 }
 
-/// マージラインから水平に伸びるラインに印をつける
+/// マージコミットから水平に伸びるラインに印をつける
 fn mark_marge_path(row: &mut CommitRow, commit_pos: usize, parents: &[String]) {
     if parents.len() > 1 {
         let size = row.cells.len();
@@ -360,7 +429,7 @@ fn mark_marge_path(row: &mut CommitRow, commit_pos: usize, parents: &[String]) {
             for n in commit_pos..size {
                 row.cells[n].is_merge_row = true;
                 // コーナー処理
-                if n == size -1 {
+                if n == size - 1 {
                     row.cells[n].marge_corner = true;
                 }
             }
@@ -368,3 +437,25 @@ fn mark_marge_path(row: &mut CommitRow, commit_pos: usize, parents: &[String]) {
     }
 }
 
+/// 各セルの配色を決定する
+fn assign_color_indices(
+    row: &mut CommitRow,
+    merge_corner_pos: Option<usize>,
+    upward_path_corner: Option<usize>,
+) {
+    for n in 0..row.cells.len() {
+        row.cells[n].color_index = n;
+
+        if let Some(pos) = merge_corner_pos {
+            if row.cells[n].is_merge_row {
+                row.cells[n].color_index = pos;
+            }
+        }
+
+        if let Some(pos) = upward_path_corner {
+            if row.cells[n].is_upward_path {
+                row.cells[n].color_index = pos;
+            }
+        }
+    }
+}

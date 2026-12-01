@@ -16,14 +16,14 @@ use crate::{
             calc_stat_bar, create_diff_file_lines, create_marge_line, create_stat_line,
             create_stat_summary,
         },
-        graph::Graph,
+        graph::{Color, Graph},
         model::Mode,
     },
 };
 
 pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
     let screen_state = &mut app.app_state.ui_state.log_screen_state;
-    let graph_engin = &mut screen_state.graph_engin;
+    let graph_engin = &mut Graph::default();
     let [left, right] =
         Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(area);
     let items = create_commit_list(graph_engin, &app.app_state.repo_state.commits);
@@ -203,8 +203,23 @@ fn create_commit_line<'a>(graph_engin: &mut Graph, commit: &'a Commit) -> Vec<Sp
 
 fn create_graph_row<'a>(graph_engin: &mut Graph, commit: &'a Commit) -> Vec<Span<'a>> {
     let glyphs = graph_engin.create_glyphs(commit);
-    let vec = glyphs.into_iter().map(|glyph| Span::from(glyph)).collect();
+    let vec = glyphs
+        .into_iter()
+        .map(|glyph| Span::from(glyph.shape).style(color_to_style(glyph.color)))
+        .collect();
     vec
+}
+
+fn color_to_style(color: Color) -> Style {
+    match color {
+        Color::Red => Style::default().red(),
+        Color::Blue => Style::default().blue(),
+        Color::Green => Style::default().green(),
+        Color::Cyan => Style::default().cyan(),
+        Color::Magenta => Style::default().magenta(),
+        Color::Yellow => Style::default().yellow(),
+        _ => Style::default(),
+    }
 }
 
 ///複数選択用のコミットの表示行を作成
