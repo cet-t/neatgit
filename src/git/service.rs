@@ -25,8 +25,8 @@ impl GitService {
     }
 
     /// RepositoryStateの取得
-    pub fn load_repository_state(&self) -> Result<RepositoryState> {
-        Ok(RepositoryState {
+    pub fn load_repository_state(&self) -> Result<RepositorySnapshot> {
+        let repo_state = RepositoryState {
             root_path: self.root_path.clone(),
             branches: parse_branch(command::branch(&self.root_path)?),
             commits: parse_log(command::log(&self.root_path, None)?),
@@ -38,6 +38,13 @@ impl GitService {
             head: command::get_head(&self.root_path)?,
             stashes: parse_stash(command::stash_list(&self.root_path)?),
             operation_state: detect::detect_operation_state(&self.root_path)?,
+        };
+        let staged_files = self.load_staged_file_diff()?;
+        let unstaged_files = self.load_file_diff()?;
+        Ok(RepositorySnapshot {
+            repo_state,
+            staged_files,
+            unstaged_files,
         })
     }
 
@@ -75,8 +82,8 @@ impl GitService {
     /// pullコマンドを実行しGitの状態を返す
     pub fn pull(&self) -> Result<ServiceResult> {
         let output = command::pull(&self.root_path)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// UpStreamを持つか判定
@@ -93,7 +100,7 @@ impl GitService {
     // fetch
     pub fn fetch(&self) -> Result<ServiceResult> {
         Ok(ServiceResult {
-            repo_state: self.load_repository_state()?,
+            snapshot: self.load_repository_state()?,
             output: command::fetch(&self.root_path)?,
         })
     }
@@ -102,30 +109,30 @@ impl GitService {
 
     pub fn toggle_stage_hunk(&self, patch: &str, reverse: bool) -> Result<ServiceResult> {
         let output = command::apply_cached_patch(&self.root_path, patch, reverse)?;
-        let repo_state = self.load_repository_state()?;
+        let snapshot = self.load_repository_state()?;
 
-        Ok(ServiceResult { repo_state, output })
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// ファイル単位でステージングする
     pub fn stage_file(&self, file: &str) -> Result<ServiceResult> {
         let output = command::add_file(&self.root_path, file)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// ファイル単位でアンステージングする
     pub fn unstage_file(&self, file: &str) -> Result<ServiceResult> {
         let output = command::restore_stage(&self.root_path, file)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// コミット実行し新ステータスを読み込む
     pub fn commit(&self, message: &str) -> Result<ServiceResult> {
         let output = command::commit(&self.root_path, message)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     pub fn load_log_by_branch(&self, branch: &str) -> Result<Vec<Commit>> {
@@ -134,64 +141,64 @@ impl GitService {
 
     pub fn switch_branch(&self, branch: &str) -> Result<ServiceResult> {
         let output = command::switch_branch(&self.root_path, branch)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// ブランチの削除
     pub fn delete_branch(&self, branch: &str, force: bool) -> Result<ServiceResult> {
         let output = command::delete_branch(&self.root_path, branch, force)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// ブランチの作成
     pub fn create_branch(&self, branch: &str) -> Result<ServiceResult> {
         let output = command::create_branch(&self.root_path, branch)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// ブランチのマージ
     pub fn merge_branch(&self, branch: &str, option: MergeOption) -> Result<ServiceResult> {
         let output = command::marge_branch(&self.root_path, branch, option)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// リベース
     pub fn rebase(&self, branch: &str) -> Result<ServiceResult> {
         let output = command::rebase(&self.root_path, branch)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// push
     pub fn push(&self, remote: &str, branch: &str, has_upstream: bool) -> Result<ServiceResult> {
         let output = command::push_branch(&self.root_path, remote, branch, has_upstream)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// hunkのworktreeへの変更を破棄する
     pub fn discard_hunk(&self, patch: &str) -> Result<ServiceResult> {
         let output = command::apply_discard_patch(&self.root_path, patch)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// ファイル単位でworktreeの変更を破棄する
     pub fn discard_file(&self, file: &str) -> Result<ServiceResult> {
         let output = command::restore_worktree(&self.root_path, file)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// 指定したコミットまでリセットする
     pub fn reset_commit(&self, target_commit_hash: &str, mode: ResetMode) -> Result<ServiceResult> {
         let output = command::reset(&self.root_path, target_commit_hash, mode)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// 指定したコミットをrevertする
@@ -201,15 +208,15 @@ impl GitService {
         mainline: Option<usize>,
     ) -> Result<ServiceResult> {
         let output = command::revert(&self.root_path, target_commit_hash, mainline)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// コミットメッセージを編集する
     pub fn amend_commit(&self, message: &str) -> Result<ServiceResult> {
         let output = command::amend(&self.root_path, message)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     pub fn interactive_rebase(
@@ -220,8 +227,8 @@ impl GitService {
     ) -> Result<ServiceResult> {
         let output =
             command::interactive_rebase(&self.root_path, todo_path, reword_path, rebase_depth)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// stash_refを指定してpatchを取得
@@ -232,45 +239,51 @@ impl GitService {
     /// stash save機能を提供するサービス
     pub fn stash_save(&self, message: Option<&str>) -> Result<ServiceResult> {
         let output = command::stash_save(&self.root_path, message)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// stash apply機能を提供するサービス
     pub fn stash_apply(&self, stash_ref: &str) -> Result<ServiceResult> {
         let output = command::stash_apply(&self.root_path, stash_ref)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// stash pop機能を提供するサービス
     pub fn stash_pop(&self, stash_ref: &str) -> Result<ServiceResult> {
         let output = command::stash_pop(&self.root_path, stash_ref)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// stash drop機能を提供するサービス
     pub fn stash_drop(&self, stash_ref: &str) -> Result<ServiceResult> {
         let output = command::stash_drop(&self.root_path, stash_ref)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 
     /// cherry pick機能を提供する
     pub fn cherry_pick(&self, hash: &str) -> Result<ServiceResult> {
         let output = command::cherry_pick(&self.root_path, hash)?;
-        let repo_state = self.load_repository_state()?;
-        Ok(ServiceResult { repo_state, output })
+        let snapshot = self.load_repository_state()?;
+        Ok(ServiceResult { snapshot, output })
     }
 }
 
 #[derive(Debug)]
 pub struct ServiceResult {
-    pub repo_state: RepositoryState,
+    pub snapshot: RepositorySnapshot,
     pub output: Output,
 }
 
+#[derive(Debug)]
+pub struct RepositorySnapshot {
+    pub repo_state: RepositoryState,
+    pub staged_files: Vec<DiffFile>,
+    pub unstaged_files: Vec<DiffFile>,
+}
 // Git root pathの取得
 pub fn get_root_path() -> Result<PathBuf> {
     command::root_path()

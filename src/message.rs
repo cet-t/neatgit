@@ -5,8 +5,8 @@ use crossterm::event::{Event, KeyEvent};
 
 use crate::{
     git::{
-        model::{Commit, CommitDetail, DiffFile, RepositoryState},
-        service::ServiceResult,
+        model::{Commit, CommitDetail, DiffFile},
+        service::{RepositorySnapshot, ServiceResult},
     },
     ui::model::{CombineMode, Screen},
 };
@@ -218,7 +218,7 @@ pub enum Message {
     /// コミットメッセージの修正
     Amend(String),
     /// リポジトリ読み込み完了
-    RepositoryFetched(RepositoryState),
+    RepositoryFetched(RepositorySnapshot),
     /// Git処理の終了通知
     GitFinished(ServiceResult, String),
     /// Git処理の失敗

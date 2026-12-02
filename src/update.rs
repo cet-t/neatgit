@@ -19,12 +19,10 @@ use crate::{
     app::Application,
     file,
     git::{
-        model::{
-            Commit, CommitDetail, DiffFile, FileStatus, MergeOption, RepositoryState, ResetMode,
-        },
+        model::{Commit, CommitDetail, DiffFile, FileStatus, MergeOption, ResetMode},
         patch::create_hunk_patch,
         runner,
-        service::ServiceResult,
+        service::{RepositorySnapshot, ServiceResult},
     },
     message::{Message, Operation},
     ui::{
@@ -140,11 +138,22 @@ fn quit(app: &mut Application) -> Result<()> {
 }
 
 /// リポジトリの更新処理
-fn fetch_repository_state(state: RepositoryState, app: &mut Application) -> Result<()> {
-    app.app_state.ui_state.summary = RepositorySummary::from_repository(&state);
+fn fetch_repository_state(state: RepositorySnapshot, app: &mut Application) -> Result<()> {
+    app.app_state.ui_state.summary = RepositorySummary::from_repository(&state.repo_state);
     app.app_state.ui_state.dialog = None;
     app.app_state.ui_state.remove_active_process();
-    app.app_state.repo_state = state;
+    app.app_state.repo_state = state.repo_state;
+    // indexとworktreeのファイルの更新
+    app.app_state.ui_state.file_screen_state.unstaged_view = state
+        .unstaged_files
+        .into_iter()
+        .map(create_view_file)
+        .collect();
+    app.app_state.ui_state.file_screen_state.staged_view = state
+        .staged_files
+        .into_iter()
+        .map(create_view_file)
+        .collect();
     app.app_state
         .ui_state
         .add_log("Repository state refreshed", OperationLogKind::Normal);
@@ -177,8 +186,9 @@ fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Re
         .pending_hunk_focus
         .take();
 
-    app.app_state.ui_state.summary = RepositorySummary::from_repository(&result.repo_state);
-    app.app_state.repo_state = result.repo_state;
+    app.app_state.ui_state.summary =
+        RepositorySummary::from_repository(&result.snapshot.repo_state);
+    app.app_state.repo_state = result.snapshot.repo_state;
     app.app_state.ui_state.dialog = None;
     app.app_state.ui_state.remove_active_process();
     app.app_state
@@ -211,8 +221,20 @@ fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Re
             .file_select
             .clamp(app.app_state.repo_state.files.len());
 
-        runner::exec_get_file_diff(app.git_service.clone(), app.sender.clone());
-        runner::exec_get_staged_file_diff(app.git_service.clone(), app.sender.clone());
+        app.app_state.ui_state.file_screen_state.unstaged_view = result
+            .snapshot
+            .unstaged_files
+            .into_iter()
+            .map(create_view_file)
+            .collect();
+        app.app_state.ui_state.file_screen_state.staged_view = result
+            .snapshot
+            .staged_files
+            .into_iter()
+            .map(create_view_file)
+            .collect();
+        // runner::exec_get_file_diff(app.git_service.clone(), app.sender.clone());
+        // runner::exec_get_staged_file_diff(app.git_service.clone(), app.sender.clone());
         if let Some(pending) = pending_hunk_focus {
             let focus = app
                 .app_state
@@ -507,6 +529,7 @@ fn navigate_to(screen: Screen, app: &mut Application) -> Result<()> {
     if screen == Screen::File {
         // 他のGit処理と排他的な実装とする
         if !app.app_state.ui_state.has_process() {
+            app.app_state.ui_state.file_screen_state.reset_cursor();
             app.app_state.ui_state.file_screen_state.focus = FileScreenFocus::Files;
             app.app_state
                 .ui_state
@@ -2047,7 +2070,11 @@ mod tests {
         use std::os::windows::process::ExitStatusExt;
 
         ServiceResult {
-            repo_state,
+            snapshot: RepositorySnapshot {
+                repo_state,
+                unstaged_files: vec![],
+                staged_files: vec![],
+            },
             output: std::process::Output {
                 #[cfg(any(unix, windows))]
                 status: ExitStatusExt::from_raw(0),
