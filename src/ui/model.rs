@@ -207,6 +207,7 @@ impl ScreenState for FileScreenState {
     fn reset_cursor(&mut self) {
         self.file_select.selected_index = 0;
         self.staged_cursor.selected_index = 0;
+        self.unstaged_cursor.selected_index = 0;
         self.focus = FileScreenFocus::Files;
     }
 }
