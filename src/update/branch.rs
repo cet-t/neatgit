@@ -3,7 +3,7 @@
 use super::*;
 
 /// Cherry Pickの準備
-pub fn prepare_cherry_pick(app: &mut Application) -> Result<()> {
+pub fn prepare_cherry_pick(app: &mut Application) -> Result<bool> {
     let branch = app
         .app_state
         .repo_state
@@ -28,11 +28,11 @@ pub fn prepare_cherry_pick(app: &mut Application) -> Result<()> {
             on_confirm,
         }));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Cherry Pick
-pub fn cherry_pick(app: &mut Application, hash: String) -> Result<()> {
+pub fn cherry_pick(app: &mut Application, hash: String) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         let branch = app
             .app_state
@@ -55,5 +55,5 @@ pub fn cherry_pick(app: &mut Application, hash: String) -> Result<()> {
     } else {
         show_has_process_alert(app);
     }
-    Ok(())
+    Ok(true)
 }

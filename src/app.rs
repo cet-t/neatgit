@@ -69,12 +69,12 @@ pub fn run() -> Result<()> {
         sender,
         receiver,
     };
-    let _ = app.sender.send(Message::Reload); // Gitリポジトリの初期化処
+    app.sender.send(Message::Reload)?; // Gitリポジトリの初期化処
     // イベントポーリングをスタート
     event::start_event_polling(100, app.sender.clone());
 
     //以下、ループ内でメッセージの受信とappの更新を行なう
-    let _ = ratatui::run(|terminal| run_loop(terminal, app))?;
+    ratatui::run(|terminal| run_loop(terminal, app))?;
 
     Ok(())
 }
@@ -87,9 +87,10 @@ fn run_loop(terminal: &mut DefaultTerminal, mut app: Application) -> Result<()> 
             Message::TerminalEvent(e) => event_to_message(&e, &mut app.app_state.ui_state),
             msg => msg,
         };
-        let _ = update(message, &mut app)?;
-        // TODO: イベントを受信する度に描画が発生する。Tickを受信すると、その度に描画が走るのでそれを防ぐ
-        terminal.draw(|frame| ui::render(frame, &mut app))?;
+        // Tickを受信すると、その度に描画が走るのでそれを防ぐ
+        if update(message, &mut app)? {
+            terminal.draw(|frame| ui::render(frame, &mut app))?;
+        }
     }
     Ok(())
 }
