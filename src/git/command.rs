@@ -90,6 +90,12 @@ pub fn root_path() -> Result<PathBuf> {
     let output = Command::new("git")
         .args(["rev-parse", "--show-toplevel"])
         .output()?;
+
+    // Gitリポジトリでない場合はエラー表示
+    if !output.status.success() {
+        bail!("Not inside a Git repository");
+    }
+
     Ok(PathBuf::from(String::from_utf8(output.stdout)?.trim()))
 }
 
