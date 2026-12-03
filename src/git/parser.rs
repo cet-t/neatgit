@@ -664,6 +664,15 @@ fn parse_range(range: &str) -> Result<(usize, usize)> {
     Ok((start, count))
 }
 
+/// バージョンの解析
+pub fn parse_version(output: &str) -> Result<String> {
+    let version = output
+        .split_whitespace()
+        .nth(2)
+        .ok_or_eyre("not found git version")?;
+    Ok(version.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

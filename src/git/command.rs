@@ -404,6 +404,12 @@ pub fn stash_drop(repo_path: &Path, stash_ref: &str) -> Result<Output> {
     git_output(repo_path, args)
 }
 
+/// バージョン出力用のコマンド
+pub fn version(repo_path: &Path) -> Result<String> {
+    let args = &["--version"];
+    git_string(repo_path, args)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
