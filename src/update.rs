@@ -11,7 +11,7 @@ mod stash;
 
 use std::{fs, path::PathBuf};
 
-use color_eyre::eyre::{OptionExt, Result, bail};
+use color_eyre::eyre::{Ok, OptionExt, Result, bail};
 use crossterm::event::KeyEvent;
 use ratatui_textarea::TextArea;
 
@@ -121,6 +121,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<bool> {
         Message::StashDrop => stash::handle_stash_ope(app, Operation::StashDrop),
         Message::CherryPick { hash } => branch::cherry_pick(app, hash),
         Message::PrepareCherryPick => branch::prepare_cherry_pick(app),
+        Message::Resize(_, _) => Ok(true),
         _ => Ok(false),
     }
 }
