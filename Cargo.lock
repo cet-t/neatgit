@@ -1997,6 +1997,7 @@ dependencies = [
  "dotenvy",
  "ratatui",
  "ratatui-textarea",
+ "semver",
  "shell-words",
  "tempfile",
  "unicode-width",

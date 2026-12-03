@@ -2,14 +2,16 @@
 
 use std::{fs, path::PathBuf, sync::mpsc};
 
-use color_eyre::eyre::Result;
+use color_eyre::eyre::{Result, bail};
 use ratatui::DefaultTerminal;
+use semver::Version;
 
 use crate::{
     event,
     git::{
         command,
         model::RepositoryState,
+        parser,
         service::{self, GitService},
     },
     input::event_to_message,
@@ -51,10 +53,22 @@ pub struct Application {
     pub receiver: mpsc::Receiver<Message>,
 }
 
+const SUPPORTED_GIT_VER: &str = "2.30.0";
+
 /// クライアントの起動
 pub fn run() -> Result<()> {
-    // GitServiceの作成
+    // リポジトリのルートパスを取得
     let root_path = service::get_root_path()?;
+
+    // git versionの確認
+    let current_ver = Version::parse(&parser::parse_version(&command::version(&root_path)?)?)?;
+    let supported_ver = Version::parse(SUPPORTED_GIT_VER)?;
+    if current_ver < supported_ver {
+        bail!(
+            "Unspported Git version: {current_ver}. Yagit requires Git {supported_ver} or later."
+        );
+    }
+
     // 一時ファイルを配置するDirを準備
     // TODO: temp_dirは日時を元に一意となる名前を自動生成する
     let base_dir = dotenvy::var("YAGIT_BASE_DIR").unwrap_or("yagit-temp".to_string());
