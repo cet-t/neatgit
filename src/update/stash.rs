@@ -57,13 +57,16 @@ pub fn handle_stash_ope(app: &mut Application, operation: Operation) -> Result<b
 }
 
 pub fn prepare_stash_save(app: &mut Application) -> Result<bool> {
+    let repo_state = &app.app_state.repo_state;
     let ui_state = &mut app.app_state.ui_state;
     let on_confirm = Message::StashSave;
     let message = "Stash all current changes?".to_string();
-    ui_state.dialog = Some(Dialog::Confirm(ConfirmDialogState {
-        message,
-        on_confirm,
-    }));
+    if !repo_state.files.is_empty() {
+        ui_state.dialog = Some(Dialog::Confirm(ConfirmDialogState {
+            message,
+            on_confirm,
+        }));
+    }
     Ok(true)
 }
 

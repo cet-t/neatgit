@@ -116,16 +116,20 @@ fn create_file_guid(app: &Application) -> Vec<Span<'_>> {
     let repo_state = &app.app_state.repo_state;
     match screen_state.focus {
         FileScreenFocus::Files => {
-            let mut spans = vec![
-                Span::from(" To Hunk View: "),
-                Span::from("Enter").green(),
-                Span::from(" | Stage / Unstage File: "),
-                Span::from("u").green(),
-                Span::from(" | Commit: "),
-                Span::from("c").green(),
-                Span::from(" | Stash Save: "),
-                Span::from("s").green(),
-            ];
+            let mut spans = if repo_state.files.is_empty() {
+                vec![]
+            } else {
+                vec![
+                    Span::from(" To Hunk View: "),
+                    Span::from("Enter").green(),
+                    Span::from(" | Stage / Unstage File: "),
+                    Span::from("u").green(),
+                    Span::from(" | Commit: "),
+                    Span::from("c").green(),
+                    Span::from(" | Stash Save: "),
+                    Span::from("s").green(),
+                ]
+            };
 
             if let Some(target_file) = repo_state
                 .files
