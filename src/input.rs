@@ -335,8 +335,8 @@ fn handle_branch_screen_event(
             KeyCode::Enter => Message::BranchSelected,
             KeyCode::Char('s') => Message::Switch,
             KeyCode::Char('n') => Message::OpenBranchCreateDialog,
-            KeyCode::Char('M') => Message::OpenMergeDialog,
-            KeyCode::Char('B') => Message::PrepareRebase,
+            KeyCode::Char('m') => Message::OpenMergeDialog,
+            KeyCode::Char('b') => Message::PrepareRebase,
             KeyCode::Char('u') => {
                 if key.modifiers.contains(KeyModifiers::CONTROL) {
                     Message::JumpUp
