@@ -2067,7 +2067,10 @@ fn show_has_process_alert(app: &mut Application) {
 mod tests {
     use super::*;
     use crate::{
-        git::{model::GitFile, service::GitService},
+        git::{
+            model::{GitFile, RepositoryState},
+            service::GitService,
+        },
         ui::model::{FileScreenFocus, ProgressDialogState},
     };
     use std::{path::PathBuf, sync::mpsc};
@@ -2147,7 +2150,10 @@ mod tests {
         let _ = update(Message::OpenCommandPalette, &mut app);
         assert!(matches!(
             app.app_state.ui_state.dialog,
-            Some(Dialog::CommandPalette(_))
+            Some(Dialog::CommandPalette {
+                state: _,
+                textarea: _
+            })
         ));
 
         let _ = update(Message::CloseDialog, &mut app);

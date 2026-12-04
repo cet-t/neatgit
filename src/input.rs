@@ -578,7 +578,10 @@ mod tests {
         let mut ui = UiState::default();
 
         // コマンドパレットダイアログ中
-        ui.dialog = Some(Dialog::CommandPalette(Default::default()));
+        ui.dialog = Some(Dialog::CommandPalette {
+            state: CommandDialogState::default(),
+            textarea: TextArea::default(),
+        });
         let event_esc = make_key_event(KeyCode::Esc);
         assert!(matches!(
             event_to_message(&event_esc, &ui),
