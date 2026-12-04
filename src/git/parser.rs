@@ -827,8 +827,8 @@ u UU N... 100644 100644 100644 100644 2fca452bd97b4c2b9a7c36a6f6df602a647d6a4a 2
     #[test]
     fn test_parse_stash() {
         let output = "\
-stash@{0}|7c4dcea974c3c35ece3e4f46c36c2c7ccb56a834|WIP on feature/app-state: 8665ff2 fixup! [WIP] 一時コミット
-stash@{1}|e269fbaab8631d7b790752e1cec9756bcdf83577|On feature/app-state: 保管
+stash@{0}|7c4dcea974c3c35ece3e4f46c36c2c7ccb56a834|2026-11-11|Author One|WIP on feature/app-state: 8665ff2 fixup! [WIP] 一時コミット
+stash@{1}|e269fbaab8631d7b790752e1cec9756bcdf83577|2026-11-10|Author Two|On feature/app-state: 保管
 ".to_string();
         let stashes = parse_stash(output);
         assert_eq!(stashes.len(), 2);
@@ -837,6 +837,8 @@ stash@{1}|e269fbaab8631d7b790752e1cec9756bcdf83577|On feature/app-state: 保管
             stashes[0].commit,
             "7c4dcea974c3c35ece3e4f46c36c2c7ccb56a834"
         );
+        assert_eq!(stashes[0].date, "2026-11-11");
+        assert_eq!(stashes[0].author, "Author One");
         assert_eq!(
             stashes[0].message,
             "WIP on feature/app-state: 8665ff2 fixup! [WIP] 一時コミット"
@@ -846,6 +848,8 @@ stash@{1}|e269fbaab8631d7b790752e1cec9756bcdf83577|On feature/app-state: 保管
             stashes[1].commit,
             "e269fbaab8631d7b790752e1cec9756bcdf83577"
         );
+        assert_eq!(stashes[1].date, "2026-11-10");
+        assert_eq!(stashes[1].author, "Author Two");
         assert_eq!(stashes[1].message, "On feature/app-state: 保管");
     }
 
