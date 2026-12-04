@@ -416,6 +416,21 @@ pub fn version(repo_path: &Path) -> Result<String> {
     git_string(repo_path, args)
 }
 
+/// 外部コマンドの実行
+pub fn execute_git_command(command: &str) -> Result<()> {
+    let args = shell_words::split(command)?;
+
+    let (program, args) = args.split_first().ok_or_eyre("Empty command")?;
+
+    if program != "git" {
+        bail!("Only Git commands are allowed");
+    }
+
+    Command::new("git").args(args).spawn()?.wait()?;
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
