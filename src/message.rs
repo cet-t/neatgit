@@ -29,6 +29,9 @@ pub enum Message {
     Resize(u16, u16), // width x height
     /// スピナー制御用にTickを送信
     Tick,
+    PrepareExecCommand(String),
+    /// コマンド実行
+    ExecCommand(String),
 
     // ──────────────────────────────
     // 画面ナビゲーション

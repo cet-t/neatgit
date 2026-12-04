@@ -122,6 +122,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<bool> {
         Message::CherryPick { hash } => branch::cherry_pick(app, hash),
         Message::PrepareCherryPick => branch::prepare_cherry_pick(app),
         Message::Resize(_, _) => Ok(true),
+        Message::PrepareExecCommand(command) => prepare_exec_external_command(command, app),
         _ => Ok(false),
     }
 }
@@ -135,6 +136,20 @@ fn quit(app: &mut Application) -> Result<bool> {
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
+    Ok(true)
+}
+
+/// 外部コマンドの実行準備
+fn prepare_exec_external_command(command: String, app: &mut Application) -> Result<bool> {
+    let state = &mut app.app_state.ui_state;
+    if command.is_empty() {
+        state.add_log("Empty command", OperationLogKind::Alert);
+        return Ok(true);
+    }
+
+    state.add_log(format!("execute: '{}'", &command), OperationLogKind::Normal);
+    state.dialog = None;
+    app.sender.send(Message::ExecCommand(command))?;
     Ok(true)
 }
 
@@ -577,7 +592,8 @@ fn navigate_to(screen: Screen, app: &mut Application) -> Result<bool> {
 /// コマンドパレットを開く
 fn open_command_palette(app: &mut Application) -> Result<bool> {
     let state = CommandDialogState {};
-    app.app_state.ui_state.dialog = Some(Dialog::CommandPalette(state));
+    let textarea = TextArea::default();
+    app.app_state.ui_state.dialog = Some(Dialog::CommandPalette { state, textarea });
     Ok(true)
 }
 
@@ -1380,6 +1396,13 @@ fn update_textarea(app: &mut Application, key: KeyEvent) -> Result<bool> {
 
     // ブランチ作成ダイアログ
     if let Some(Dialog::BranchCreate { state: _, textarea }) =
+        app.app_state.ui_state.dialog.as_mut()
+    {
+        textarea.input(key);
+    }
+
+    // コマンドダイアログ
+    if let Some(Dialog::CommandPalette { state: _, textarea }) =
         app.app_state.ui_state.dialog.as_mut()
     {
         textarea.input(key);

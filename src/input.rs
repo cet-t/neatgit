@@ -38,9 +38,11 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
 
         // 各ダイアログ固有のキーバインド
         match dialog {
-            Dialog::CommandPalette(state) => handle_command_palette_event(event, state),
+            Dialog::CommandPalette { state, textarea } => {
+                handle_command_palette_event(event, state, textarea)
+            }
             Dialog::Commit { state, textarea } => {
-                handle_commit_dialog_event(event, state, &textarea)
+                handle_commit_dialog_event(event, state, textarea)
             }
             Dialog::BranchCreate { state, textarea } => {
                 handle_branch_create_dialog_event(event, state, textarea)
@@ -98,8 +100,20 @@ fn handle_dialog_common_event(event: &KeyEvent) -> Option<Message> {
 }
 
 /// コマンドパレットのキーバインドを定義
-fn handle_command_palette_event(_event: &KeyEvent, _dialog: &CommandDialogState) -> Message {
-    Message::None
+fn handle_command_palette_event(
+    key: &KeyEvent,
+    _dialog: &CommandDialogState,
+    textarea: &TextArea,
+) -> Message {
+    match key.code {
+        KeyCode::Enter => {
+            let Some(command) = textarea.lines().first() else {
+                return Message::None;
+            };
+            Message::PrepareExecCommand(command.to_string())
+        }
+        _ => Message::UpdateTextArea(*key),
+    }
 }
 
 /// Commit Dialogのキーバインドを定義

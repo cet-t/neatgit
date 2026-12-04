@@ -284,6 +284,7 @@ pub struct StashScreenState {
 // Dialog State
 #[derive(Debug, Default)]
 pub struct CommandDialogState {}
+
 #[derive(Debug, Default)]
 pub struct CommitDialogState {
     pub operation: Operation,
@@ -412,7 +413,10 @@ pub enum Screen {
 
 #[derive(Debug)]
 pub enum Dialog {
-    CommandPalette(CommandDialogState),
+    CommandPalette {
+        state: CommandDialogState,
+        textarea: TextArea<'static>,
+    },
     Commit {
         state: CommitDialogState,
         textarea: TextArea<'static>,
