@@ -119,10 +119,12 @@ fn create_file_guid(app: &Application) -> Vec<Span<'_>> {
             let mut spans = vec![
                 Span::from(" To Hunk View: "),
                 Span::from("Enter").green(),
-                Span::from(" | Toggle Stage File: "),
+                Span::from(" | Stage / Unstage File: "),
                 Span::from("u").green(),
                 Span::from(" | Commit: "),
-                Span::from("C").green(),
+                Span::from("c").green(),
+                Span::from(" | Stash Save: "),
+                Span::from("s").green(),
             ];
 
             if let Some(target_file) = repo_state
@@ -163,7 +165,7 @@ fn create_file_guid(app: &Application) -> Vec<Span<'_>> {
                 Span::from("ESC").green(),
                 Span::from(" | Stage Hunk: "),
                 Span::from("u").green(),
-                Span::from(" | Discard: "),
+                Span::from(" | Discard Hunk: "),
                 Span::from("!").green(),
             ];
 

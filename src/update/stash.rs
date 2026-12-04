@@ -56,6 +56,17 @@ pub fn handle_stash_ope(app: &mut Application, operation: Operation) -> Result<b
     Ok(true)
 }
 
+pub fn prepare_stash_save(app: &mut Application) -> Result<bool> {
+    let ui_state = &mut app.app_state.ui_state;
+    let on_confirm = Message::StashSave;
+    let message = "Stash all current changes?".to_string();
+    ui_state.dialog = Some(Dialog::Confirm(ConfirmDialogState {
+        message,
+        on_confirm,
+    }));
+    Ok(true)
+}
+
 /// Apply, Pop, Dropの処理の準備
 pub fn prepare_ope(app: &mut Application, operation: Operation) -> Result<bool> {
     let ui_state = &mut app.app_state.ui_state;
