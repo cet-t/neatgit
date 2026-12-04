@@ -39,7 +39,9 @@ pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
 
 fn create_global_guid(_app: &Application) -> Vec<Span<'_>> {
     vec![
-        Span::styled(" Fetch: ", Style::new().white()),
+        Span::styled(" Reload: ", Style::new().white()),
+        Span::styled("R ", Style::new().green()),
+        Span::styled("| Fetch: ", Style::new().white()),
         Span::styled("F ", Style::new().green()),
         Span::styled("| Pull: ", Style::new().white()),
         Span::styled("L ", Style::new().green()),
