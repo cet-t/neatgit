@@ -209,6 +209,7 @@ pub enum Message {
     PrepareStashApply,
     PrepareStashPop,
     PrepareStashDrop,
+    PrepareStashSave,
     PrepareCherryPick,
     /// 選択中のブランチをチェックアウトする
     Switch,
@@ -240,4 +241,5 @@ pub enum Operation {
     StashPop,
     StashApply,
     StashDrop,
+    StashSave,
 }

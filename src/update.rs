@@ -113,6 +113,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<bool> {
         Message::StashPatchFetched(patch_data) => set_stash_patch(app, patch_data),
         Message::Tick => on_tick(app),
         Message::StashSave => stash::save(app),
+        Message::PrepareStashSave => stash::prepare_stash_save(app),
         Message::PrepareStashApply => stash::prepare_ope(app, Operation::StashApply),
         Message::PrepareStashPop => stash::prepare_ope(app, Operation::StashPop),
         Message::PrepareStashDrop => stash::prepare_ope(app, Operation::StashDrop),

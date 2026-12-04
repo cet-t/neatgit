@@ -314,7 +314,7 @@ pub fn exec_load_stash_patch(git: GitService, sender: Sender<Message>, stash_ref
 
 // Stash saveの実行
 pub fn exec_stash_save(git: GitService, sender: Sender<Message>, message: Option<String>) {
-    let log_msg = format!("edit commit message");
+    let log_msg = format!("Changes saved to stash");
     thread::spawn(move || match git.stash_save(message.as_deref()) {
         Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
         Err(e) => sender.send(Message::GitFailed(e)),

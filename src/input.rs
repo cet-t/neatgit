@@ -396,7 +396,6 @@ fn handle_stash_screen_event(
             KeyCode::Enter => Message::StashSelected,
             KeyCode::PageUp => Message::JumpUp,
             KeyCode::PageDown => Message::JumpDown,
-            KeyCode::Char('s') => Message::StashSave,
             KeyCode::Char('p') => Message::PrepareStashPop,
             KeyCode::Char('a') => Message::PrepareStashApply,
             KeyCode::Char('u') => {
@@ -455,7 +454,8 @@ fn handle_file_screen_event(
             KeyCode::PageUp => Message::JumpUp,
             KeyCode::PageDown => Message::JumpDown,
             KeyCode::Enter => Message::FileSelected,
-            KeyCode::Char('C') => Message::OpenCommitDialog(Operation::Commit),
+            KeyCode::Char('s') => Message::PrepareStashSave,
+            KeyCode::Char('c') => Message::OpenCommitDialog(Operation::Commit),
             KeyCode::Char('!') => Message::PrepareDiscardFile,
             KeyCode::Char('u') => {
                 if event.modifiers.contains(KeyModifiers::CONTROL) {
