@@ -608,6 +608,10 @@ fn open_branch_create_dialog(app: &mut Application) -> Result<bool> {
 
 /// Commitダイアログを開く
 fn open_commit_dialog(app: &mut Application, operation: Operation) -> Result<bool> {
+    let repo_state = &app.app_state.repo_state;
+    if repo_state.files.is_empty() && operation == Operation::Commit {
+        return Ok(false);
+    }
     // コミットメッセージの取得
     let message = match operation {
         Operation::Amend => {
@@ -1171,6 +1175,11 @@ fn create_view_file(file: DiffFile) -> DiffFileView {
 }
 
 fn select_file(app: &mut Application) -> Result<bool> {
+    let repo_state = &app.app_state.repo_state;
+    // 変更ファイルがない場合は処理しない
+    if repo_state.files.is_empty() {
+        return Ok(false);
+    }
     // 選択したファイルがindexのみならstaged hunk paneにフォーカス
     // それ意外ならunstaged_file paneにフォーカス
     let index = &app
@@ -1247,6 +1256,9 @@ fn toggle_stage(app: &mut Application) -> Result<bool> {
         }
         FileScreenFocus::Files => {
             let files = &app.app_state.repo_state.files;
+            if files.is_empty() {
+                return Ok(false);
+            }
             let state = &app.app_state.ui_state.file_screen_state;
             let file = files
                 .get(state.file_select.selected_index)
@@ -1945,6 +1957,9 @@ fn discard_hunk(app: &mut Application, file: String, patch: String) -> Result<bo
 
 fn prepare_discard_file(app: &mut Application) -> Result<bool> {
     let files = &app.app_state.repo_state.files;
+    if files.is_empty() {
+        return Ok(false);
+    }
     let state = &app.app_state.ui_state.file_screen_state;
     let file = files
         .get(state.file_select.selected_index)
