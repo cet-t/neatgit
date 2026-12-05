@@ -313,9 +313,9 @@ fn create_graph_row<'a>(graph_engin: &mut Graph, commit: &'a Commit) -> Vec<Span
     vec
 }
 
+pub const AUTHOR_WIDTH: usize = 15;
 /// コミットの表示行を作成
 pub fn create_commit_line<'a>(graph_engin: &mut Graph, commit: &'a Commit) -> Vec<Span<'a>> {
-    const AUTHOR_WIDTH: usize = 15;
     let author_width = UnicodeWidthStr::width(commit.author.as_str());
     let author = if author_width > AUTHOR_WIDTH {
         format!("{}...", &commit.author[..AUTHOR_WIDTH - 3])

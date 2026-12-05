@@ -7,14 +7,15 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, BorderType, List, ListItem, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
+use unicode_width::UnicodeWidthStr;
 
 use crate::{
     app::Application,
     git::model::{Commit, CommitDetail},
     ui::{
         common::{
-            self, calc_stat_bar, create_diff_file_lines, create_marge_line, create_stat_line,
-            create_stat_summary,
+            self, AUTHOR_WIDTH, calc_stat_bar, create_diff_file_lines, create_marge_line,
+            create_stat_line, create_stat_summary,
         },
         graph::Graph,
         model::Mode,
@@ -187,12 +188,19 @@ fn create_selected_graph_row<'a>(graph_engin: &mut Graph, commit: &'a Commit) ->
 
 ///複数選択用のコミットの表示行を作成
 fn create_select_commit_line<'a>(graph_engin: &mut Graph, commit: &'a Commit) -> Vec<Span<'a>> {
+    let author_width = UnicodeWidthStr::width(commit.author.as_str());
+    let author = if author_width > AUTHOR_WIDTH {
+        format!("{}...", &commit.author[..AUTHOR_WIDTH - 3])
+    } else {
+        let padding = AUTHOR_WIDTH - author_width;
+        format!("{}{}", &commit.author, " ".repeat(padding))
+    };
     let mut vec: Vec<Span<'_>> = vec![
         Span::from(&commit.hash[..7]),
         Span::from(" "),
         Span::from(&commit.time),
         Span::from(" "),
-        Span::from(&commit.author),
+        Span::from(author),
         Span::from(" "),
     ];
     let mut graph = create_selected_graph_row(graph_engin, commit);
