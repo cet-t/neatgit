@@ -38,7 +38,7 @@ fn create_log_guid(app: &Application) -> Vec<Span<'_>> {
                 Span::from("r").green(),
                 Span::from(" | Revert: "),
                 Span::from("v").green(),
-                Span::from(" | Multi Select: "),
+                Span::from(" | Select: "),
                 Span::from("Shift + j/k or ↑/↓").green(),
             ]
         }
@@ -64,12 +64,12 @@ fn create_branch_guid(app: &Application) -> Vec<Span<'_>> {
                 Span::from("Enter").green(),
                 Span::from(" | Switch: "),
                 Span::from("s").green(),
-                Span::from(" | New: "),
+                Span::from(" | Create: "),
                 Span::from("n").green(),
                 Span::from(" | Merge: "),
-                Span::from("M").green(),
+                Span::from("m").green(),
                 Span::from(" | Rebase: "),
-                Span::from("B").green(),
+                Span::from("b").green(),
                 Span::from(" | Delete: "),
                 Span::from("d").green(),
             ]
@@ -77,7 +77,7 @@ fn create_branch_guid(app: &Application) -> Vec<Span<'_>> {
         Mode::Detail => {
             vec![
                 Span::from(" Cherry-pick: "),
-                Span::from("C").green(),
+                Span::from("c").green(),
                 Span::from(" | Exit Detail: "),
                 Span::from("ESC").green(),
             ]

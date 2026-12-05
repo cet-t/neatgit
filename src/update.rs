@@ -390,7 +390,7 @@ fn prepare_combine(app: &mut Application) -> Result<bool> {
 
 /// コミットをまとめる処理
 fn combine(app: &mut Application, mode: CombineMode) -> Result<bool> {
-    let screen_state = &app.app_state.ui_state.log_screen_state;
+    let screen_state = &mut app.app_state.ui_state.log_screen_state;
     let save_dir = &app.app_state.temp_file_dir;
     let mut reword_path: PathBuf = PathBuf::default();
     let mut log_message: String = "Combine commits by fixup".to_string();
@@ -418,6 +418,8 @@ fn combine(app: &mut Application, mode: CombineMode) -> Result<bool> {
                 to + 1,
                 log_message,
             );
+            // 複数選択モード解除
+            screen_state.mode = Mode::List;
         }
         _ => {
             bail!("failed to get selection commits range.");

@@ -7,14 +7,15 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, BorderType, List, ListItem, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
+use unicode_width::UnicodeWidthStr;
 
 use crate::{
     app::Application,
     git::model::{Commit, CommitDetail},
     ui::{
         common::{
-            self, calc_stat_bar, create_diff_file_lines, create_marge_line, create_stat_line,
-            create_stat_summary,
+            self, AUTHOR_WIDTH, calc_stat_bar, create_diff_file_lines, create_marge_line,
+            create_stat_line, create_stat_summary,
         },
         graph::Graph,
         model::Mode,
@@ -25,7 +26,7 @@ pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
     let screen_state = &mut app.app_state.ui_state.log_screen_state;
     let graph_engin = &mut Graph::default();
     let [left, right] =
-        Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(area);
+        Layout::horizontal([Constraint::Percentage(30), Constraint::Percentage(70)]).areas(area);
     let items = common::create_commit_list(graph_engin, &app.app_state.repo_state.commits);
     let list = List::new(items)
         .block(
@@ -99,7 +100,7 @@ pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
             _ => {}
         },
         Mode::Detail => {
-            let mini_list = list.highlight_style(Style::new().white().on_gray());
+            let mini_list = list.highlight_style(Style::new().black().on_gray());
             frame.render_stateful_widget(mini_list, left, &mut list_state);
             frame.render_stateful_widget(
                 scrollbar,
@@ -187,12 +188,19 @@ fn create_selected_graph_row<'a>(graph_engin: &mut Graph, commit: &'a Commit) ->
 
 ///複数選択用のコミットの表示行を作成
 fn create_select_commit_line<'a>(graph_engin: &mut Graph, commit: &'a Commit) -> Vec<Span<'a>> {
+    let author_width = UnicodeWidthStr::width(commit.author.as_str());
+    let author = if author_width > AUTHOR_WIDTH {
+        format!("{}...", &commit.author[..AUTHOR_WIDTH - 3])
+    } else {
+        let padding = AUTHOR_WIDTH - author_width;
+        format!("{}{}", &commit.author, " ".repeat(padding))
+    };
     let mut vec: Vec<Span<'_>> = vec![
         Span::from(&commit.hash[..7]),
         Span::from(" "),
         Span::from(&commit.time),
         Span::from(" "),
-        Span::from(&commit.author),
+        Span::from(author),
         Span::from(" "),
     ];
     let mut graph = create_selected_graph_row(graph_engin, commit);
