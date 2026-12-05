@@ -55,7 +55,9 @@ impl UiState {
     }
 }
 
-pub const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+pub const SPINNER_FRAMES: [&str; 7] = [
+    "[    ]", "[=   ]", "[==  ]", "[=== ]", "[ ===]", "[  ==]", "[   =]",
+];
 
 pub trait ScreenState {
     fn reset_cursor(&mut self);

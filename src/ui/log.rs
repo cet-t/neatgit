@@ -25,7 +25,7 @@ pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
     let screen_state = &mut app.app_state.ui_state.log_screen_state;
     let graph_engin = &mut Graph::default();
     let [left, right] =
-        Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(area);
+        Layout::horizontal([Constraint::Percentage(30), Constraint::Percentage(70)]).areas(area);
     let items = common::create_commit_list(graph_engin, &app.app_state.repo_state.commits);
     let list = List::new(items)
         .block(
@@ -99,7 +99,7 @@ pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
             _ => {}
         },
         Mode::Detail => {
-            let mini_list = list.highlight_style(Style::new().white().on_gray());
+            let mini_list = list.highlight_style(Style::new().black().on_gray());
             frame.render_stateful_widget(mini_list, left, &mut list_state);
             frame.render_stateful_widget(
                 scrollbar,

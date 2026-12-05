@@ -19,7 +19,7 @@ pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
     let state = &mut app.app_state.ui_state.branch_screen_state;
     // レイアウト設定
     let [left, right] =
-        Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(area);
+        Layout::horizontal([Constraint::Percentage(30), Constraint::Percentage(70)]).areas(area);
 
     let branch_list = List::new(create_branch_list(&app.app_state.repo_state.branches))
         .block(

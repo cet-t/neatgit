@@ -22,6 +22,11 @@ pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
     let screen_state = &mut app.app_state.ui_state.stash_screen_state;
     let block_list = Block::bordered()
         .border_type(BorderType::Rounded)
+        .style(match screen_state.mode {
+            Mode::List => Style::default().green(),
+            Mode::Detail => Style::default().white(),
+            _ => Style::new(),
+        })
         .title(" Stash ");
 
     let author_max = app
@@ -43,7 +48,10 @@ pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
                 })
                 .collect::<Vec<ListItem>>(),
         )
-        .highlight_style(Style::new().on_green().black())
+        .highlight_style(match screen_state.mode {
+            Mode::List => Style::default().black().on_green(),
+            _ => Style::default().black().on_gray(),
+        })
     } else {
         List::default()
     };
