@@ -315,12 +315,21 @@ fn create_graph_row<'a>(graph_engin: &mut Graph, commit: &'a Commit) -> Vec<Span
 
 /// コミットの表示行を作成
 pub fn create_commit_line<'a>(graph_engin: &mut Graph, commit: &'a Commit) -> Vec<Span<'a>> {
+    const AUTHOR_WIDTH: usize = 15;
+    let author_width = UnicodeWidthStr::width(commit.author.as_str());
+    let author = if author_width > AUTHOR_WIDTH {
+        format!("{}...", &commit.author[..AUTHOR_WIDTH - 3])
+    } else {
+        let padding = AUTHOR_WIDTH - author_width;
+        format!("{}{}", &commit.author, " ".repeat(padding))
+    };
+
     let mut vec: Vec<Span<'_>> = vec![
         Span::from(&commit.hash[..7]).blue(),
         Span::from(" "),
         Span::from(&commit.time).yellow(),
         Span::from(" "),
-        Span::from(&commit.author),
+        Span::from(author),
         Span::from(" "),
     ];
 
