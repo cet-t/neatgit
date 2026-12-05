@@ -21,11 +21,10 @@ pub fn exec_refresh_repository_state(git: GitService, sender: Sender<Message>) {
 }
 
 /// Git fetchの実行
-pub fn exec_fetch(git: GitService, sender: Sender<Message>) {
+pub fn exec_fetch(git: GitService, sender: Sender<Message>, remote: String) {
     thread::spawn(move || {
-        let log_msg = format!("Fetched update from 'origin'"); // TODO:
-        // remoteを取得しlog_msg荷反映させるように修正
-        let _ = match git.fetch() {
+        let log_msg = format!("Fetched update from '{}'", &remote);
+        let _ = match git.fetch(&remote) {
             Ok(st) => sender.send(Message::GitFinished(st, log_msg)),
             Err(e) => sender.send(Message::GitFailed(e)),
         };

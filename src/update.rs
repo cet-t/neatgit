@@ -33,6 +33,7 @@ use crate::{
             CommitDialogState, ConfirmDialogState, Dialog, DiffFileView, FileScreenFocus, HunkMeta,
             Mode, OperationLogKind, PendingHunkFocus, PushConfirmDialogState, RepositorySummary,
             ResetConfirmDialogState, RevertConfirmDialogState, Screen, ScreenState,
+            SelectRemoteDialogState,
         },
     },
 };
@@ -44,7 +45,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<bool> {
     match message {
         Message::Quit => quit(app),
         Message::Reload => reload(app),
-        Message::Fetch => fetch(app),
+        Message::Fetch => prepare_fetch(app),
         Message::GitFinished(state, log_msg) => finish_git(state, &log_msg, app),
         Message::GitFailed(err) => fail_git(err, app),
         Message::CloseDialog => close_dialog(app),
@@ -124,6 +125,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<bool> {
         Message::PrepareCherryPick => branch::prepare_cherry_pick(app),
         Message::Resize(_, _) => Ok(true),
         Message::PrepareExecCommand(command) => prepare_exec_external_command(command, app),
+        Message::RemoteSelected => on_remote_selected(app),
         _ => Ok(false),
     }
 }
@@ -488,15 +490,25 @@ fn reset_screen(state: &mut impl ScreenState) {
     state.reset_cursor();
 }
 
+fn prepare_fetch(app: &mut Application) -> Result<bool> {
+    let remotes = &app.app_state.repo_state.remotes;
+    if remotes.len() > 1 {
+        open_select_remote_dialog(app, Operation::Fetch)?;
+    } else {
+        if let Some(remote) = remotes.get(0) {
+            return fetch(app, remote.to_string());
+        }
+    }
+    Ok(true)
+}
+
 /// Git fetch処理
-fn fetch(app: &mut Application) -> Result<bool> {
+fn fetch(app: &mut Application, remote: String) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         app.app_state.ui_state.active_process = Some("Fetching...".to_string());
-        runner::exec_fetch(app.git_service.clone(), app.sender.clone());
+        runner::exec_fetch(app.git_service.clone(), app.sender.clone(), remote);
     } else {
-        app.app_state
-            .ui_state
-            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+        show_has_process_alert(app);
     };
     Ok(true)
 }
@@ -688,6 +700,10 @@ fn select_next(app: &mut Application) -> Result<bool> {
             Dialog::CombineCommitDialog(state) => {
                 state.mode.select_next(2);
             }
+            Dialog::SelectRemoteDialog(state) => {
+                let remotes = &app.app_state.repo_state.remotes;
+                state.selection.select_next(remotes.len());
+            }
             _ => {}
         };
     } else {
@@ -835,6 +851,9 @@ fn select_prev(app: &mut Application) -> Result<bool> {
             }
             Dialog::CombineCommitDialog(state) => {
                 state.mode.select_prev();
+            }
+            Dialog::SelectRemoteDialog(state) => {
+                state.selection.select_prev();
             }
             _ => {}
         };
@@ -1740,13 +1759,7 @@ fn rebase(app: &mut Application, branch_name: &str) -> Result<bool> {
 }
 
 /// プッシュ前の確認ダイアログを表示
-fn open_push_confirm_dialog(app: &mut Application) -> Result<bool> {
-    let remote = app
-        .app_state
-        .repo_state
-        .remotes
-        .get(0)
-        .ok_or_eyre("failed get remote")?;
+fn open_push_confirm_dialog(app: &mut Application, remote: String) -> Result<bool> {
     // カレントブランチ
     let branch = app
         .app_state
@@ -1757,7 +1770,7 @@ fn open_push_confirm_dialog(app: &mut Application) -> Result<bool> {
         remote: remote.to_string(),
         branch_name: branch.name.to_string(),
         on_confirm: Message::Push {
-            remote: remote.clone(),
+            remote: remote,
             branch_name: branch.name.clone(),
             has_upstream: false,
         },
@@ -1860,10 +1873,12 @@ fn confirm_upstream(
                 let remotes = &app.app_state.repo_state.remotes;
                 if remotes.len() > 1 {
                     // リモートが二つ以上ある場合は選択ダイアログを開く
-                    update(Message::OpenSelectRemoteDialog, app)?;
+                    open_select_remote_dialog(app, Operation::Push)?;
                 } else if remotes.len() == 1 {
                     // リモートが一つのみである場合は確認ダイアログを開く
-                    open_push_confirm_dialog(app)?;
+                    if let Some(remote) = remotes.get(0) {
+                        open_push_confirm_dialog(app, remote.clone())?;
+                    }
                 } else {
                     app.app_state
                         .ui_state
@@ -1872,6 +1887,34 @@ fn confirm_upstream(
             }
         }
         _ => {}
+    }
+    Ok(true)
+}
+
+fn open_select_remote_dialog(app: &mut Application, operation: Operation) -> Result<bool> {
+    let state = SelectRemoteDialogState::new(operation);
+    app.app_state.ui_state.dialog = Some(Dialog::SelectRemoteDialog(state));
+    Ok(true)
+}
+
+fn on_remote_selected(app: &mut Application) -> Result<bool> {
+    if let Some(Dialog::SelectRemoteDialog(state)) = &app.app_state.ui_state.dialog.take() {
+        let index = state.selection.selected_index;
+        let remotes = &app.app_state.repo_state.remotes;
+        let Some(remote) = remotes.get(index) else {
+            return Ok(false);
+        };
+
+        // operationによって場合分け
+        match state.operation {
+            Operation::Push => {
+                return open_push_confirm_dialog(app, remote.to_string());
+            }
+            Operation::Fetch => {
+                return fetch(app, remote.to_string());
+            }
+            _ => {}
+        };
     }
     Ok(true)
 }

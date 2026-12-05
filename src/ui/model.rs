@@ -435,6 +435,7 @@ pub enum Dialog {
     ResetConfirm(ResetConfirmDialogState),
     RevertConfirmDialog(RevertConfirmDialogState),
     CombineCommitDialog(CombineCommitDialogState),
+    SelectRemoteDialog(SelectRemoteDialogState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -484,6 +485,23 @@ impl CombineCommitDialogState {
         Self {
             count,
             mode: ListSelection::default(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct SelectRemoteDialogState {
+    pub selection: ListSelection,
+    pub list_state: ListState,
+    pub operation: Operation,
+}
+
+impl SelectRemoteDialogState {
+    pub fn new(operation: Operation) -> Self {
+        Self {
+            selection: ListSelection::default(),
+            list_state: ListState::default(),
+            operation,
         }
     }
 }
