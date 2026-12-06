@@ -7,7 +7,7 @@ use crate::{
     ui::model::{
         BranchCreateDialogState, BranchDeleteDialogState, BranchMergeDialogState,
         CombineCommitDialogState, CombineMode, CommandDialogState, CommitDialogState, Dialog,
-        FileScreenFocus, Mode, PushConfirmDialogState, Screen, UiState,
+        FileScreenFocus, Mode, PushConfirmDialogState, Screen, SelectRemoteDialogState, UiState,
     },
 };
 
@@ -55,6 +55,7 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
             Dialog::ResetConfirm(_) => handle_reset_confirm_dialog_event(event),
             Dialog::RevertConfirmDialog(_) => handle_revert_confirm_dialog_event(event),
             Dialog::CombineCommitDialog(state) => handle_combine_dialog_event(event, state),
+            Dialog::SelectRemoteDialog(state) => handle_select_remote_dialog(event, state),
         }
     } else {
         // グローバルキーバインド (q, 1~4, ?, :, F, R)
@@ -217,6 +218,15 @@ fn handle_combine_dialog_event(event: &KeyEvent, state: &CombineCommitDialogStat
             1 => Message::Combine(CombineMode::Fixup),
             _ => Message::None,
         },
+        _ => Message::None,
+    }
+}
+
+fn handle_select_remote_dialog(key: &KeyEvent, _state: &SelectRemoteDialogState) -> Message {
+    match key.code {
+        KeyCode::Enter => Message::RemoteSelected,
+        KeyCode::Down | KeyCode::Char('j') => Message::SelectNext,
+        KeyCode::Up | KeyCode::Char('k') => Message::SelectPrev,
         _ => Message::None,
     }
 }

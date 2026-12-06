@@ -80,8 +80,8 @@ pub fn branch(path: &PathBuf) -> Result<String> {
 }
 
 /// fetchの実行
-pub fn fetch(path: &PathBuf) -> Result<Output> {
-    git_output(path, &["fetch"])
+pub fn fetch(path: &PathBuf, remote: &str) -> Result<Output> {
+    git_output(path, &["fetch", remote])
 }
 
 /// Gitのrootを取得

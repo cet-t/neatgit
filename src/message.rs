@@ -126,6 +126,8 @@ pub enum Message {
     ConfrimDialogAccepted,
     /// Push確認画面にて受理された
     PushConfrimDialogAccepted,
+    /// リモートが選択された
+    RemoteSelected,
 
     // ──────────────────────────────
     // Git 操作
@@ -236,6 +238,7 @@ pub enum Operation {
     Pull,
     Commit,
     Push,
+    Fetch,
     RebaseSquash,
     Amend,
     StashPop,

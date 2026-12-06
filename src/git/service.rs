@@ -98,10 +98,10 @@ impl GitService {
     }
 
     // fetch
-    pub fn fetch(&self) -> Result<ServiceResult> {
+    pub fn fetch(&self, remote: &str) -> Result<ServiceResult> {
         Ok(ServiceResult {
             snapshot: self.load_repository_state()?,
-            output: command::fetch(&self.root_path)?,
+            output: command::fetch(&self.root_path, remote)?,
         })
     }
     // commit
