@@ -75,8 +75,14 @@ pub fn log(path: &PathBuf, branch: Option<&str>) -> Result<String> {
 }
 
 /// Branch取得
-pub fn branch(path: &PathBuf) -> Result<String> {
-    git_string(path, &["branch", "--format=%(HEAD)%09%(refname:short)"])
+pub fn get_branch(repo_path: &Path) -> Result<String> {
+    let args = &[
+        "for-each-ref",
+        "--format=%(refname)%00%(refname:short)%00%(objectname)%00%(symref)%00%(HEAD)",
+        "refs/heads/",
+        "refs/remotes/",
+    ];
+    git_raw_string(repo_path, args)
 }
 
 /// fetchの実行

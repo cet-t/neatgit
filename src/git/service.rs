@@ -28,7 +28,7 @@ impl GitService {
     pub fn load_repository_state(&self) -> Result<RepositorySnapshot> {
         let repo_state = RepositoryState {
             root_path: self.root_path.clone(),
-            branches: parse_branch(command::branch(&self.root_path)?),
+            branches: parse_branch(command::get_branch(&self.root_path)?),
             commits: parse_log(command::log(&self.root_path, None)?),
             remotes: command::get_remote(&self.root_path)?
                 .lines()
