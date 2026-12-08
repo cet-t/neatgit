@@ -33,7 +33,7 @@ use crate::{
             CommitDialogState, ConfirmDialogState, Dialog, DiffFileView, FileScreenFocus, HunkMeta,
             Mode, OperationLogKind, PendingHunkFocus, PushConfirmDialogState, RepositorySummary,
             ResetConfirmDialogState, RevertConfirmDialogState, Screen, ScreenState,
-            SelectRemoteDialogState,
+            SelectRemoteBranchDialogState, SelectRemoteDialogState,
         },
     },
 };
@@ -97,12 +97,11 @@ pub fn update(message: Message, app: &mut Application) -> Result<bool> {
         Message::PreparePush => prepare_push(app),
         Message::PrepareRebase => prepare_rebase(app),
         Message::Rebase(branch_name) => rebase(app, &branch_name),
-        Message::PreparePull => prepare_pull(app),
+        Message::Pull => prepare_pull(app),
         Message::ConfirmUpstream {
             has_upstream,
             operation,
         } => confirm_upstream(app, has_upstream, operation),
-        Message::Pull => pull(app),
         Message::PrepareReset => prepare_reset(app),
         Message::Reset => reset(app),
         Message::PrepareRevert => prepare_revert(app),
@@ -126,6 +125,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<bool> {
         Message::Resize(_, _) => Ok(true),
         Message::PrepareExecCommand(command) => prepare_exec_external_command(command, app),
         Message::RemoteSelected => on_remote_selected(app),
+        Message::RemoteBranchSelected => on_remote_branch_selected(app),
         _ => Ok(false),
     }
 }
@@ -704,6 +704,10 @@ fn select_next(app: &mut Application) -> Result<bool> {
                 let remotes = &app.app_state.repo_state.remotes;
                 state.selection.select_next(remotes.len());
             }
+            Dialog::SelectRemoteBranchDialog(state) => {
+                let branches = &app.app_state.repo_state.get_remote_branches();
+                state.selection.select_next(branches.len());
+            }
             _ => {}
         };
     } else {
@@ -853,6 +857,9 @@ fn select_prev(app: &mut Application) -> Result<bool> {
                 state.mode.select_prev();
             }
             Dialog::SelectRemoteDialog(state) => {
+                state.selection.select_prev();
+            }
+            Dialog::SelectRemoteBranchDialog(state) => {
                 state.selection.select_prev();
             }
             _ => {}
@@ -1847,12 +1854,12 @@ fn confirm_upstream(
     match operation {
         Operation::Pull => {
             if has_upstream {
-                update(Message::Pull, app)?;
+                pull(app, None)?;
             } else {
-                app.app_state.ui_state.add_log(
-                    "Cannot pull: no upstream branch is configured for the current branch.",
-                    OperationLogKind::Alert,
-                );
+                // TODO: アップストリームを持たない場合はリモートブランチから選ぶようにする
+                app.app_state.ui_state.dialog = Some(Dialog::SelectRemoteBranchDialog(
+                    SelectRemoteBranchDialogState::default(),
+                ))
             }
         }
         Operation::Push => {
@@ -1891,6 +1898,18 @@ fn confirm_upstream(
     Ok(true)
 }
 
+fn on_remote_branch_selected(app: &mut Application) -> Result<bool> {
+    let branches = app.app_state.repo_state.get_remote_branches();
+    if let Some(Dialog::SelectRemoteBranchDialog(state)) = &app.app_state.ui_state.dialog.take() {
+        let index = state.selection.selected_index;
+        let Some(branch) = branches.get(index) else {
+            bail!("failed to get remote branch");
+        };
+        pull(app, Some(branch.name.clone()))?;
+    }
+    Ok(true)
+}
+
 fn open_select_remote_dialog(app: &mut Application, operation: Operation) -> Result<bool> {
     let state = SelectRemoteDialogState::new(operation);
     app.app_state.ui_state.dialog = Some(Dialog::SelectRemoteDialog(state));
@@ -1919,13 +1938,13 @@ fn on_remote_selected(app: &mut Application) -> Result<bool> {
     Ok(true)
 }
 
-fn pull(app: &mut Application) -> Result<bool> {
+fn pull(app: &mut Application, remote_branch: Option<String>) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         app.app_state
             .ui_state
             .set_active_process(&format!("Pulling..."));
 
-        runner::exec_pull(app.git_service.clone(), app.sender.clone());
+        runner::exec_pull(app.git_service.clone(), app.sender.clone(), remote_branch);
     } else {
         app.app_state
             .ui_state

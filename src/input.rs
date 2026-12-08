@@ -7,7 +7,8 @@ use crate::{
     ui::model::{
         BranchCreateDialogState, BranchDeleteDialogState, BranchMergeDialogState,
         CombineCommitDialogState, CombineMode, CommandDialogState, CommitDialogState, Dialog,
-        FileScreenFocus, Mode, PushConfirmDialogState, Screen, SelectRemoteDialogState, UiState,
+        FileScreenFocus, Mode, PushConfirmDialogState, Screen, SelectRemoteBranchDialogState,
+        SelectRemoteDialogState, UiState,
     },
 };
 
@@ -56,6 +57,9 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
             Dialog::RevertConfirmDialog(_) => handle_revert_confirm_dialog_event(event),
             Dialog::CombineCommitDialog(state) => handle_combine_dialog_event(event, state),
             Dialog::SelectRemoteDialog(state) => handle_select_remote_dialog(event, state),
+            Dialog::SelectRemoteBranchDialog(state) => {
+                handle_select_remote_branch_dialog(event, state)
+            }
         }
     } else {
         // グローバルキーバインド (q, 1~4, ?, :, F, R)
@@ -79,7 +83,7 @@ fn handle_global_evnet(event: &KeyEvent) -> Option<Message> {
         KeyCode::Char('q') => Some(Message::Quit),
         KeyCode::Char('F') => Some(Message::Fetch),
         KeyCode::Char('P') => Some(Message::PreparePush),
-        KeyCode::Char('L') => Some(Message::PreparePull),
+        KeyCode::Char('L') => Some(Message::Pull),
         KeyCode::Char('R') => Some(Message::Reload),
         KeyCode::Char(':') => Some(Message::OpenCommandPalette),
         KeyCode::Char('?') => Some(Message::OpenHelpDialog), // ヘルプ/コマンドパレット
@@ -225,6 +229,18 @@ fn handle_combine_dialog_event(event: &KeyEvent, state: &CombineCommitDialogStat
 fn handle_select_remote_dialog(key: &KeyEvent, _state: &SelectRemoteDialogState) -> Message {
     match key.code {
         KeyCode::Enter => Message::RemoteSelected,
+        KeyCode::Down | KeyCode::Char('j') => Message::SelectNext,
+        KeyCode::Up | KeyCode::Char('k') => Message::SelectPrev,
+        _ => Message::None,
+    }
+}
+
+fn handle_select_remote_branch_dialog(
+    key: &KeyEvent,
+    _state: &SelectRemoteBranchDialogState,
+) -> Message {
+    match key.code {
+        KeyCode::Enter => Message::RemoteBranchSelected,
         KeyCode::Down | KeyCode::Char('j') => Message::SelectNext,
         KeyCode::Up | KeyCode::Char('k') => Message::SelectPrev,
         _ => Message::None,

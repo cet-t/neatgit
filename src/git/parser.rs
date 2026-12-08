@@ -197,21 +197,25 @@ pub fn parse_log(output: String) -> Vec<Commit> {
 pub fn parse_branch(output: String) -> Vec<Branch> {
     let mut branches = Vec::new();
     for line in output.split('\n') {
-        let chank: Vec<&str> = line.split('\0').collect();
+        let chunk: Vec<&str> = line.split('\0').collect();
 
-        if chank.len() != 5 {
+        if chunk.len() != 5 {
             continue;
         }
 
-        let branch_type = if chank[0].starts_with("refs/heads/") {
+        if !(chunk[0].starts_with("refs/heads/") || chunk[0].starts_with("refs/remotes/")) {
+            continue;
+        }
+
+        let branch_type = if chunk[0].starts_with("refs/heads/") {
             BranchType::Local
         } else {
             BranchType::Remote
         };
-        let name = chank[1].to_string();
-        let commit_hash = chank[2].to_string();
-        let symref = chank[3];
-        let is_head = chank[4] == "*";
+        let name = chunk[1].to_string();
+        let commit_hash = chunk[2].to_string();
+        let symref = chunk[3];
+        let is_head = chunk[4] == "*";
         if symref.is_empty() {
             branches.push(Branch {
                 name,

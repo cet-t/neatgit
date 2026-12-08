@@ -116,8 +116,16 @@ pub fn get_head(path: &PathBuf) -> Result<String> {
 }
 
 /// Git pull コマンド
-pub fn pull(path: &PathBuf) -> Result<Output> {
-    git_output(path, &["pull"])
+pub fn pull(path: &PathBuf, remote_brench: Option<&str>) -> Result<Output> {
+    if let Some(branch) = remote_brench {
+        let chunk: Vec<&str> = branch.split('/').collect();
+        if chunk.len() < 2 {
+            bail!("failed to parse remote branch");
+        }
+        git_output(path, &["pull", chunk[0], chunk[1]])
+    } else {
+        git_output(path, &["pull"])
+    }
 }
 
 /// UpStreamの確認をするコマンド
