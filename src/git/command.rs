@@ -80,8 +80,8 @@ pub fn branch(path: &PathBuf) -> Result<String> {
 }
 
 /// fetchの実行
-pub fn fetch(path: &PathBuf) -> Result<Output> {
-    git_output(path, &["fetch"])
+pub fn fetch(path: &PathBuf, remote: &str) -> Result<Output> {
+    git_output(path, &["fetch", remote])
 }
 
 /// Gitのrootを取得
@@ -90,6 +90,12 @@ pub fn root_path() -> Result<PathBuf> {
     let output = Command::new("git")
         .args(["rev-parse", "--show-toplevel"])
         .output()?;
+
+    // Gitリポジトリでない場合はエラー表示
+    if !output.status.success() {
+        bail!("Not inside a Git repository");
+    }
+
     Ok(PathBuf::from(String::from_utf8(output.stdout)?.trim()))
 }
 
@@ -402,6 +408,27 @@ pub fn stash_pop(repo_path: &Path, stash_ref: &str) -> Result<Output> {
 pub fn stash_drop(repo_path: &Path, stash_ref: &str) -> Result<Output> {
     let args = &["stash", "drop", stash_ref];
     git_output(repo_path, args)
+}
+
+/// バージョン出力用のコマンド
+pub fn version(repo_path: &Path) -> Result<String> {
+    let args = &["--version"];
+    git_string(repo_path, args)
+}
+
+/// 外部コマンドの実行
+pub fn execute_git_command(command: &str) -> Result<()> {
+    let args = shell_words::split(command)?;
+
+    let (program, args) = args.split_first().ok_or_eyre("Empty command")?;
+
+    if program != "git" {
+        bail!("Only Git commands are allowed");
+    }
+
+    Command::new("git").args(args).spawn()?.wait()?;
+
+    Ok(())
 }
 
 #[cfg(test)]

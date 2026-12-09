@@ -5,8 +5,8 @@ use crossterm::event::{Event, KeyEvent};
 
 use crate::{
     git::{
-        model::{Commit, CommitDetail, DiffFile, RepositoryState},
-        service::ServiceResult,
+        model::{Commit, CommitDetail, DiffFile},
+        service::{RepositorySnapshot, ServiceResult},
     },
     ui::model::{CombineMode, Screen},
 };
@@ -29,6 +29,9 @@ pub enum Message {
     Resize(u16, u16), // width x height
     /// スピナー制御用にTickを送信
     Tick,
+    PrepareExecCommand(String),
+    /// コマンド実行
+    ExecCommand(String),
 
     // ──────────────────────────────
     // 画面ナビゲーション
@@ -123,6 +126,8 @@ pub enum Message {
     ConfrimDialogAccepted,
     /// Push確認画面にて受理された
     PushConfrimDialogAccepted,
+    /// リモートが選択された
+    RemoteSelected,
 
     // ──────────────────────────────
     // Git 操作
@@ -206,6 +211,7 @@ pub enum Message {
     PrepareStashApply,
     PrepareStashPop,
     PrepareStashDrop,
+    PrepareStashSave,
     PrepareCherryPick,
     /// 選択中のブランチをチェックアウトする
     Switch,
@@ -218,7 +224,7 @@ pub enum Message {
     /// コミットメッセージの修正
     Amend(String),
     /// リポジトリ読み込み完了
-    RepositoryFetched(RepositoryState),
+    RepositoryFetched(RepositorySnapshot),
     /// Git処理の終了通知
     GitFinished(ServiceResult, String),
     /// Git処理の失敗
@@ -232,9 +238,11 @@ pub enum Operation {
     Pull,
     Commit,
     Push,
+    Fetch,
     RebaseSquash,
     Amend,
     StashPop,
     StashApply,
     StashDrop,
+    StashSave,
 }

@@ -11,7 +11,7 @@ mod stash;
 
 use std::{fs, path::PathBuf};
 
-use color_eyre::eyre::{OptionExt, Result, bail};
+use color_eyre::eyre::{Ok, OptionExt, Result, bail};
 use crossterm::event::KeyEvent;
 use ratatui_textarea::TextArea;
 
@@ -19,12 +19,10 @@ use crate::{
     app::Application,
     file,
     git::{
-        model::{
-            Commit, CommitDetail, DiffFile, FileStatus, MergeOption, RepositoryState, ResetMode,
-        },
+        model::{Commit, CommitDetail, DiffFile, FileStatus, MergeOption, ResetMode},
         patch::create_hunk_patch,
         runner,
-        service::ServiceResult,
+        service::{RepositorySnapshot, ServiceResult},
     },
     message::{Message, Operation},
     ui::{
@@ -35,6 +33,7 @@ use crate::{
             CommitDialogState, ConfirmDialogState, Dialog, DiffFileView, FileScreenFocus, HunkMeta,
             Mode, OperationLogKind, PendingHunkFocus, PushConfirmDialogState, RepositorySummary,
             ResetConfirmDialogState, RevertConfirmDialogState, Screen, ScreenState,
+            SelectRemoteDialogState,
         },
     },
 };
@@ -42,11 +41,11 @@ use crate::{
 const PROCESS_PENDING_MSG: &str = "Another operation is in progress.";
 
 /// Messageを受けてAppState更新とGitコマンドの実行をする処理
-pub fn update(message: Message, app: &mut Application) -> Result<()> {
+pub fn update(message: Message, app: &mut Application) -> Result<bool> {
     match message {
         Message::Quit => quit(app),
         Message::Reload => reload(app),
-        Message::Fetch => fetch(app),
+        Message::Fetch => prepare_fetch(app),
         Message::GitFinished(state, log_msg) => finish_git(state, &log_msg, app),
         Message::GitFailed(err) => fail_git(err, app),
         Message::CloseDialog => close_dialog(app),
@@ -115,6 +114,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::StashPatchFetched(patch_data) => set_stash_patch(app, patch_data),
         Message::Tick => on_tick(app),
         Message::StashSave => stash::save(app),
+        Message::PrepareStashSave => stash::prepare_stash_save(app),
         Message::PrepareStashApply => stash::prepare_ope(app, Operation::StashApply),
         Message::PrepareStashPop => stash::prepare_ope(app, Operation::StashPop),
         Message::PrepareStashDrop => stash::prepare_ope(app, Operation::StashDrop),
@@ -123,12 +123,15 @@ pub fn update(message: Message, app: &mut Application) -> Result<()> {
         Message::StashDrop => stash::handle_stash_ope(app, Operation::StashDrop),
         Message::CherryPick { hash } => branch::cherry_pick(app, hash),
         Message::PrepareCherryPick => branch::prepare_cherry_pick(app),
-        _ => Ok(()),
+        Message::Resize(_, _) => Ok(true),
+        Message::PrepareExecCommand(command) => prepare_exec_external_command(command, app),
+        Message::RemoteSelected => on_remote_selected(app),
+        _ => Ok(false),
     }
 }
 
 /// アプリケーションの終了処理
-fn quit(app: &mut Application) -> Result<()> {
+fn quit(app: &mut Application) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         app.app_state.is_quit = true;
     } else {
@@ -136,23 +139,48 @@ fn quit(app: &mut Application) -> Result<()> {
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
-    Ok(())
+    Ok(true)
+}
+
+/// 外部コマンドの実行準備
+fn prepare_exec_external_command(command: String, app: &mut Application) -> Result<bool> {
+    let state = &mut app.app_state.ui_state;
+    if command.is_empty() {
+        state.add_log("Empty command", OperationLogKind::Alert);
+        return Ok(true);
+    }
+
+    state.add_log(format!("execute: '{}'", &command), OperationLogKind::Normal);
+    state.dialog = None;
+    app.sender.send(Message::ExecCommand(command))?;
+    Ok(true)
 }
 
 /// リポジトリの更新処理
-fn fetch_repository_state(state: RepositoryState, app: &mut Application) -> Result<()> {
-    app.app_state.ui_state.summary = RepositorySummary::from_repository(&state);
+fn fetch_repository_state(state: RepositorySnapshot, app: &mut Application) -> Result<bool> {
+    app.app_state.ui_state.summary = RepositorySummary::from_repository(&state.repo_state);
     app.app_state.ui_state.dialog = None;
     app.app_state.ui_state.remove_active_process();
-    app.app_state.repo_state = state;
+    app.app_state.repo_state = state.repo_state;
+    // indexとworktreeのファイルの更新
+    app.app_state.ui_state.file_screen_state.unstaged_view = state
+        .unstaged_files
+        .into_iter()
+        .map(create_view_file)
+        .collect();
+    app.app_state.ui_state.file_screen_state.staged_view = state
+        .staged_files
+        .into_iter()
+        .map(create_view_file)
+        .collect();
     app.app_state
         .ui_state
         .add_log("Repository state refreshed", OperationLogKind::Normal);
-    Ok(())
+    Ok(true)
 }
 
 /// Git処理の正常完了
-fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Result<()> {
+fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Result<bool> {
     // 一時ディレクトリの片付け
     if app.app_state.temp_file_dir.exists() {
         fs::remove_dir_all(&app.app_state.temp_file_dir)?
@@ -177,8 +205,9 @@ fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Re
         .pending_hunk_focus
         .take();
 
-    app.app_state.ui_state.summary = RepositorySummary::from_repository(&result.repo_state);
-    app.app_state.repo_state = result.repo_state;
+    app.app_state.ui_state.summary =
+        RepositorySummary::from_repository(&result.snapshot.repo_state);
+    app.app_state.repo_state = result.snapshot.repo_state;
     app.app_state.ui_state.dialog = None;
     app.app_state.ui_state.remove_active_process();
     app.app_state
@@ -211,8 +240,20 @@ fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Re
             .file_select
             .clamp(app.app_state.repo_state.files.len());
 
-        runner::exec_get_file_diff(app.git_service.clone(), app.sender.clone());
-        runner::exec_get_staged_file_diff(app.git_service.clone(), app.sender.clone());
+        app.app_state.ui_state.file_screen_state.unstaged_view = result
+            .snapshot
+            .unstaged_files
+            .into_iter()
+            .map(create_view_file)
+            .collect();
+        app.app_state.ui_state.file_screen_state.staged_view = result
+            .snapshot
+            .staged_files
+            .into_iter()
+            .map(create_view_file)
+            .collect();
+        // runner::exec_get_file_diff(app.git_service.clone(), app.sender.clone());
+        // runner::exec_get_staged_file_diff(app.git_service.clone(), app.sender.clone());
         if let Some(pending) = pending_hunk_focus {
             let focus = app
                 .app_state
@@ -253,16 +294,20 @@ fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Re
             }
         }
     }
-    Ok(())
+    Ok(true)
 }
 
-fn on_tick(app: &mut Application) -> Result<()> {
-    app.app_state.ui_state.frame_next();
-    Ok(())
+fn on_tick(app: &mut Application) -> Result<bool> {
+    if app.app_state.ui_state.has_process() {
+        app.app_state.ui_state.frame_next();
+        Ok(true)
+    } else {
+        Ok(false)
+    }
 }
 
 /// 選択されたスタッシュのpatchを取得する
-fn fetch_stash_patch(app: &mut Application) -> Result<()> {
+fn fetch_stash_patch(app: &mut Application) -> Result<bool> {
     let state = &app.app_state.ui_state.stash_screen_state;
     let stashes = &app.app_state.repo_state.stashes;
     let index = state.selection.selected_index;
@@ -279,20 +324,20 @@ fn fetch_stash_patch(app: &mut Application) -> Result<()> {
         show_has_process_alert(app);
     }
 
-    Ok(())
+    Ok(true)
 }
 
 /// 取得したpatch data(DiffFile)をUIにセット
-fn set_stash_patch(app: &mut Application, patch_data: Vec<DiffFile>) -> Result<()> {
+fn set_stash_patch(app: &mut Application, patch_data: Vec<DiffFile>) -> Result<bool> {
     let state = &mut app.app_state.ui_state.stash_screen_state;
     state.patch_line_count = common::calc_patch_row(&patch_data);
     state.patch_data = Some(patch_data);
     state.detail_scroll.init();
     state.mode = Mode::Detail;
-    Ok(())
+    Ok(true)
 }
 
-fn next_screen(app: &mut Application) -> Result<()> {
+fn next_screen(app: &mut Application) -> Result<bool> {
     let arr: [Screen; 4] = [Screen::Log, Screen::File, Screen::Branch, Screen::Stash];
 
     if let Some(i) = arr
@@ -303,11 +348,11 @@ fn next_screen(app: &mut Application) -> Result<()> {
         navigate_to(screen, app)?;
     }
 
-    Ok(())
+    Ok(true)
 }
 
 /// コミットをまとめる処理の準備
-fn prepare_combine(app: &mut Application) -> Result<()> {
+fn prepare_combine(app: &mut Application) -> Result<bool> {
     let screen_state = &app.app_state.ui_state.log_screen_state;
     match (screen_state.select_from, screen_state.select_to) {
         (Some(f), Some(t)) => {
@@ -342,12 +387,12 @@ fn prepare_combine(app: &mut Application) -> Result<()> {
             bail!("failed to get selection commits range.");
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// コミットをまとめる処理
-fn combine(app: &mut Application, mode: CombineMode) -> Result<()> {
-    let screen_state = &app.app_state.ui_state.log_screen_state;
+fn combine(app: &mut Application, mode: CombineMode) -> Result<bool> {
+    let screen_state = &mut app.app_state.ui_state.log_screen_state;
     let save_dir = &app.app_state.temp_file_dir;
     let mut reword_path: PathBuf = PathBuf::default();
     let mut log_message: String = "Combine commits by fixup".to_string();
@@ -375,13 +420,15 @@ fn combine(app: &mut Application, mode: CombineMode) -> Result<()> {
                 to + 1,
                 log_message,
             );
+            // 複数選択モード解除
+            screen_state.mode = Mode::List;
         }
         _ => {
             bail!("failed to get selection commits range.");
         }
     }
 
-    Ok(())
+    Ok(true)
 }
 
 /// 操作元の変更種別が消えた場合、そのペインに表示すべき Hunk は残っていない。
@@ -404,7 +451,7 @@ fn set_hunk_focus_to_first_line(app: &mut Application, focus: FileScreenFocus) {
 }
 
 /// Git処理の失敗
-fn fail_git(err: color_eyre::eyre::Error, app: &mut Application) -> Result<()> {
+fn fail_git(err: color_eyre::eyre::Error, app: &mut Application) -> Result<bool> {
     // 一時ディレクトリの片付け
     if app.app_state.temp_file_dir.exists() {
         fs::remove_dir_all(&app.app_state.temp_file_dir)?
@@ -416,11 +463,11 @@ fn fail_git(err: color_eyre::eyre::Error, app: &mut Application) -> Result<()> {
     app.app_state
         .ui_state
         .add_log(format!("Git Error: {}", err), OperationLogKind::Error);
-    Ok(())
+    Ok(true)
 }
 
 /// AppStateのリロード処理
-fn reload(app: &mut Application) -> Result<()> {
+fn reload(app: &mut Application) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         app.app_state.ui_state.active_process = Some("Reloading Git Status...".to_string());
         runner::exec_refresh_repository_state(app.git_service.clone(), app.sender.clone());
@@ -435,7 +482,7 @@ fn reload(app: &mut Application) -> Result<()> {
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     };
-    Ok(())
+    Ok(true)
 }
 
 /// スクリーンの状態初期化
@@ -443,27 +490,37 @@ fn reset_screen(state: &mut impl ScreenState) {
     state.reset_cursor();
 }
 
+fn prepare_fetch(app: &mut Application) -> Result<bool> {
+    let remotes = &app.app_state.repo_state.remotes;
+    if remotes.len() > 1 {
+        open_select_remote_dialog(app, Operation::Fetch)?;
+    } else {
+        if let Some(remote) = remotes.get(0) {
+            return fetch(app, remote.to_string());
+        }
+    }
+    Ok(true)
+}
+
 /// Git fetch処理
-fn fetch(app: &mut Application) -> Result<()> {
+fn fetch(app: &mut Application, remote: String) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         app.app_state.ui_state.active_process = Some("Fetching...".to_string());
-        runner::exec_fetch(app.git_service.clone(), app.sender.clone());
+        runner::exec_fetch(app.git_service.clone(), app.sender.clone(), remote);
     } else {
-        app.app_state
-            .ui_state
-            .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
+        show_has_process_alert(app);
     };
-    Ok(())
+    Ok(true)
 }
 
 /// ダイアログを閉じる
-fn close_dialog(app: &mut Application) -> Result<()> {
+fn close_dialog(app: &mut Application) -> Result<bool> {
     app.app_state.ui_state.dialog = None;
-    Ok(())
+    Ok(true)
 }
 
 /// 左ペインにフォーカス
-fn focus_left(app: &mut Application) -> Result<()> {
+fn focus_left(app: &mut Application) -> Result<bool> {
     match app.app_state.ui_state.current_screen {
         Screen::Branch => {}
         Screen::File => {
@@ -479,11 +536,11 @@ fn focus_left(app: &mut Application) -> Result<()> {
         Screen::Stash => {}
         Screen::Log => {}
     };
-    Ok(())
+    Ok(true)
 }
 
 /// 右ペインにフォーカス
-fn focus_right(app: &mut Application) -> Result<()> {
+fn focus_right(app: &mut Application) -> Result<bool> {
     match app.app_state.ui_state.current_screen {
         Screen::Branch => {}
         Screen::File => {
@@ -499,14 +556,15 @@ fn focus_right(app: &mut Application) -> Result<()> {
         Screen::Stash => {}
         Screen::Log => {}
     };
-    Ok(())
+    Ok(true)
 }
 
 /// スクリーン遷移
-fn navigate_to(screen: Screen, app: &mut Application) -> Result<()> {
+fn navigate_to(screen: Screen, app: &mut Application) -> Result<bool> {
     if screen == Screen::File {
         // 他のGit処理と排他的な実装とする
         if !app.app_state.ui_state.has_process() {
+            app.app_state.ui_state.file_screen_state.reset_cursor();
             app.app_state.ui_state.file_screen_state.focus = FileScreenFocus::Files;
             app.app_state
                 .ui_state
@@ -543,26 +601,31 @@ fn navigate_to(screen: Screen, app: &mut Application) -> Result<()> {
     } else {
         app.app_state.ui_state.current_screen = screen;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// コマンドパレットを開く
-fn open_command_palette(app: &mut Application) -> Result<()> {
+fn open_command_palette(app: &mut Application) -> Result<bool> {
     let state = CommandDialogState {};
-    app.app_state.ui_state.dialog = Some(Dialog::CommandPalette(state));
-    Ok(())
+    let textarea = TextArea::default();
+    app.app_state.ui_state.dialog = Some(Dialog::CommandPalette { state, textarea });
+    Ok(true)
 }
 
 /// Branch作成ダイアログを開く
-fn open_branch_create_dialog(app: &mut Application) -> Result<()> {
+fn open_branch_create_dialog(app: &mut Application) -> Result<bool> {
     let state = BranchCreateDialogState {};
     let textarea = TextArea::default();
     app.app_state.ui_state.dialog = Some(Dialog::BranchCreate { state, textarea });
-    Ok(())
+    Ok(true)
 }
 
 /// Commitダイアログを開く
-fn open_commit_dialog(app: &mut Application, operation: Operation) -> Result<()> {
+fn open_commit_dialog(app: &mut Application, operation: Operation) -> Result<bool> {
+    let repo_state = &app.app_state.repo_state;
+    if repo_state.files.is_empty() && operation == Operation::Commit {
+        return Ok(false);
+    }
     // コミットメッセージの取得
     let message = match operation {
         Operation::Amend => {
@@ -590,7 +653,7 @@ fn open_commit_dialog(app: &mut Application, operation: Operation) -> Result<()>
     };
     let state = CommitDialogState { operation };
     app.app_state.ui_state.dialog = Some(Dialog::Commit { state, textarea });
-    Ok(())
+    Ok(true)
 }
 
 fn create_squash_message(app: &Application) -> Option<String> {
@@ -622,7 +685,7 @@ fn create_squash_message(app: &Application) -> Option<String> {
 }
 
 /// 選択カーソルを次へ
-fn select_next(app: &mut Application) -> Result<()> {
+fn select_next(app: &mut Application) -> Result<bool> {
     if let Some(dialog) = app.app_state.ui_state.dialog.as_mut() {
         match dialog {
             Dialog::BranchMerge(state) => {
@@ -636,6 +699,10 @@ fn select_next(app: &mut Application) -> Result<()> {
             }
             Dialog::CombineCommitDialog(state) => {
                 state.mode.select_next(2);
+            }
+            Dialog::SelectRemoteDialog(state) => {
+                let remotes = &app.app_state.repo_state.remotes;
+                state.selection.select_next(remotes.len());
             }
             _ => {}
         };
@@ -766,11 +833,11 @@ fn select_next(app: &mut Application) -> Result<()> {
             }
         };
     }
-    Ok(())
+    Ok(true)
 }
 
 /// 選択カーソルを前へ
-fn select_prev(app: &mut Application) -> Result<()> {
+fn select_prev(app: &mut Application) -> Result<bool> {
     if let Some(dialog) = app.app_state.ui_state.dialog.as_mut() {
         match dialog {
             Dialog::BranchMerge(state) => {
@@ -784,6 +851,9 @@ fn select_prev(app: &mut Application) -> Result<()> {
             }
             Dialog::CombineCommitDialog(state) => {
                 state.mode.select_prev();
+            }
+            Dialog::SelectRemoteDialog(state) => {
+                state.selection.select_prev();
             }
             _ => {}
         };
@@ -855,11 +925,11 @@ fn select_prev(app: &mut Application) -> Result<()> {
             }
         };
     }
-    Ok(())
+    Ok(true)
 }
 
 /// カーソルを大きく上に移動
-fn jump_up(app: &mut Application) -> Result<()> {
+fn jump_up(app: &mut Application) -> Result<bool> {
     let ui_state = &mut app.app_state.ui_state;
     match ui_state.current_screen {
         Screen::Log => {
@@ -900,11 +970,11 @@ fn jump_up(app: &mut Application) -> Result<()> {
             }
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// カーソルを大きく下に移動
-fn jump_down(app: &mut Application) -> Result<()> {
+fn jump_down(app: &mut Application) -> Result<bool> {
     let ui_state = &mut app.app_state.ui_state;
     let repo_state = &app.app_state.repo_state;
     match ui_state.current_screen {
@@ -985,11 +1055,11 @@ fn jump_down(app: &mut Application) -> Result<()> {
             }
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// 複数選択しながら次へ進む
-fn multi_select_next(app: &mut Application) -> Result<()> {
+fn multi_select_next(app: &mut Application) -> Result<bool> {
     let state = &mut app.app_state.ui_state.log_screen_state;
     let count = app.app_state.repo_state.commits.len();
     if state.mode != Mode::MultiSelect {
@@ -1001,11 +1071,11 @@ fn multi_select_next(app: &mut Application) -> Result<()> {
     }
     state.selection.select_next(count);
     state.select_to = Some(state.selection.selected_index);
-    Ok(())
+    Ok(true)
 }
 
 /// 複数選択しながら前へ戻る
-fn multi_select_prev(app: &mut Application) -> Result<()> {
+fn multi_select_prev(app: &mut Application) -> Result<bool> {
     let state = &mut app.app_state.ui_state.log_screen_state;
     if state.mode != Mode::MultiSelect {
         state.mode = Mode::MultiSelect;
@@ -1016,20 +1086,20 @@ fn multi_select_prev(app: &mut Application) -> Result<()> {
     }
     state.selection.select_prev();
     state.select_to = Some(state.selection.selected_index);
-    Ok(())
+    Ok(true)
 }
 
 /// 複数選択モードを解除
-fn exit_multi_select_mode(app: &mut Application) -> Result<()> {
+fn exit_multi_select_mode(app: &mut Application) -> Result<bool> {
     let state = &mut app.app_state.ui_state.log_screen_state;
     state.select_from = None;
     state.select_to = None;
     state.mode = Mode::List;
-    Ok(())
+    Ok(true)
 }
 
 /// コミットを選択する
-fn select_commit(app: &mut Application) -> Result<()> {
+fn select_commit(app: &mut Application) -> Result<bool> {
     // 選択されているコミットの詳細を取得する
     let index = app
         .app_state
@@ -1051,11 +1121,11 @@ fn select_commit(app: &mut Application) -> Result<()> {
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
-    Ok(())
+    Ok(true)
 }
 
 /// 取得したコミット詳細をセット
-fn set_commit_detail(app: &mut Application, commit_detail: CommitDetail) -> Result<()> {
+fn set_commit_detail(app: &mut Application, commit_detail: CommitDetail) -> Result<bool> {
     let commit = &app.app_state.repo_state.commits[app
         .app_state
         .ui_state
@@ -1076,10 +1146,10 @@ fn set_commit_detail(app: &mut Application, commit_detail: CommitDetail) -> Resu
     app.app_state.ui_state.log_screen_state.mode = Mode::Detail;
     app.app_state.ui_state.log_screen_state.commit_detail = Some(commit_detail);
     app.app_state.ui_state.remove_active_process();
-    Ok(())
+    Ok(true)
 }
 
-fn close_detail(app: &mut Application) -> Result<()> {
+fn close_detail(app: &mut Application) -> Result<bool> {
     let screen = app.app_state.ui_state.current_screen;
     let state = &mut app.app_state.ui_state;
     match screen {
@@ -1094,21 +1164,21 @@ fn close_detail(app: &mut Application) -> Result<()> {
         }
         _ => {}
     };
-    Ok(())
+    Ok(true)
 }
 
-fn set_file_diff(app: &mut Application, files: Vec<DiffFile>) -> Result<()> {
+fn set_file_diff(app: &mut Application, files: Vec<DiffFile>) -> Result<bool> {
     app.app_state.ui_state.file_screen_state.unstaged_view =
         files.into_iter().map(create_view_file).collect();
     app.app_state.ui_state.remove_active_process();
-    Ok(())
+    Ok(true)
 }
 
-fn set_staged_file_diff(app: &mut Application, files: Vec<DiffFile>) -> Result<()> {
+fn set_staged_file_diff(app: &mut Application, files: Vec<DiffFile>) -> Result<bool> {
     app.app_state.ui_state.file_screen_state.staged_view =
         files.into_iter().map(create_view_file).collect();
     app.app_state.ui_state.remove_active_process();
-    Ok(())
+    Ok(true)
 }
 
 fn create_view_file(file: DiffFile) -> DiffFileView {
@@ -1125,7 +1195,12 @@ fn create_view_file(file: DiffFile) -> DiffFileView {
     }
 }
 
-fn select_file(app: &mut Application) -> Result<()> {
+fn select_file(app: &mut Application) -> Result<bool> {
+    let repo_state = &app.app_state.repo_state;
+    // 変更ファイルがない場合は処理しない
+    if repo_state.files.is_empty() {
+        return Ok(false);
+    }
     // 選択したファイルがindexのみならstaged hunk paneにフォーカス
     // それ意外ならunstaged_file paneにフォーカス
     let index = &app
@@ -1156,7 +1231,7 @@ fn select_file(app: &mut Application) -> Result<()> {
 
     // バイナリファイルの場合はフォーカス移動なし
     if u_view.is_some_and(|v| v.file.is_binary) || s_view.is_some_and(|v| v.file.is_binary) {
-        return Ok(());
+        return Ok(true);
     }
 
     if file.index_status != FileStatus::Unmodified && file.worktree_status == FileStatus::Unmodified
@@ -1165,10 +1240,10 @@ fn select_file(app: &mut Application) -> Result<()> {
     } else {
         *focus = FileScreenFocus::UnstagedHunks;
     }
-    Ok(())
+    Ok(true)
 }
 
-fn deselect_file(app: &mut Application) -> Result<()> {
+fn deselect_file(app: &mut Application) -> Result<bool> {
     app.app_state.ui_state.file_screen_state.focus = FileScreenFocus::Files;
     app.app_state.ui_state.file_screen_state.pending_hunk_focus = None;
     app.app_state
@@ -1181,10 +1256,10 @@ fn deselect_file(app: &mut Application) -> Result<()> {
         .file_screen_state
         .staged_cursor
         .selected_index = 0;
-    Ok(())
+    Ok(true)
 }
 
-fn toggle_stage(app: &mut Application) -> Result<()> {
+fn toggle_stage(app: &mut Application) -> Result<bool> {
     match app.app_state.ui_state.file_screen_state.focus {
         FileScreenFocus::StagedHunks => {
             if selected_diff_is_binary(app, true) {
@@ -1202,6 +1277,9 @@ fn toggle_stage(app: &mut Application) -> Result<()> {
         }
         FileScreenFocus::Files => {
             let files = &app.app_state.repo_state.files;
+            if files.is_empty() {
+                return Ok(false);
+            }
             let state = &app.app_state.ui_state.file_screen_state;
             let file = files
                 .get(state.file_select.selected_index)
@@ -1224,7 +1302,7 @@ fn selected_diff_is_binary(app: &Application, staged: bool) -> bool {
 }
 
 /// `unstage` が true の場合は index から戻し、それ以外は index へ追加する。
-fn toggle_selected_file_stage(app: &mut Application, unstage: bool) -> Result<()> {
+fn toggle_selected_file_stage(app: &mut Application, unstage: bool) -> Result<bool> {
     let files = &app.app_state.repo_state.files;
     let state = &app.app_state.ui_state.file_screen_state;
     let file = files
@@ -1246,10 +1324,10 @@ fn toggle_selected_file_stage(app: &mut Application, unstage: bool) -> Result<()
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
-    Ok(())
+    Ok(true)
 }
 
-fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
+fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<bool> {
     let file_index = app
         .app_state
         .ui_state
@@ -1341,10 +1419,10 @@ fn toggle_hunk_stage(app: &mut Application, reverse: bool) -> Result<()> {
         .file_screen_state
         .unstaged_cursor
         .selected_index = 0;
-    Ok(())
+    Ok(true)
 }
 
-fn update_textarea(app: &mut Application, key: KeyEvent) -> Result<()> {
+fn update_textarea(app: &mut Application, key: KeyEvent) -> Result<bool> {
     // コミット作成ダイアログ
     if let Some(Dialog::Commit { state: _, textarea }) = app.app_state.ui_state.dialog.as_mut() {
         textarea.input(key);
@@ -1356,11 +1434,18 @@ fn update_textarea(app: &mut Application, key: KeyEvent) -> Result<()> {
     {
         textarea.input(key);
     }
-    Ok(())
+
+    // コマンドダイアログ
+    if let Some(Dialog::CommandPalette { state: _, textarea }) =
+        app.app_state.ui_state.dialog.as_mut()
+    {
+        textarea.input(key);
+    }
+    Ok(true)
 }
 
 /// コミット実行
-fn commit(app: &mut Application, message: &str) -> Result<()> {
+fn commit(app: &mut Application, message: &str) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         app.app_state.ui_state.set_active_process("Commiting...");
         runner::exec_commit(app.git_service.clone(), app.sender.clone(), message);
@@ -1369,19 +1454,19 @@ fn commit(app: &mut Application, message: &str) -> Result<()> {
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
-    Ok(())
+    Ok(true)
 }
 
-fn set_commits(app: &mut Application, commits: Vec<Commit>) -> Result<()> {
+fn set_commits(app: &mut Application, commits: Vec<Commit>) -> Result<bool> {
     let state = &mut app.app_state.ui_state.branch_screen_state;
     state.mode = Mode::Detail;
     state.commits = Some(commits);
     app.app_state.ui_state.remove_active_process();
-    Ok(())
+    Ok(true)
 }
 
 /// コミットメッセージの修正
-fn amend_commit(app: &mut Application, message: String) -> Result<()> {
+fn amend_commit(app: &mut Application, message: String) -> Result<bool> {
     if let Some(Dialog::Commit {
         state: _,
         textarea: _,
@@ -1435,11 +1520,11 @@ fn amend_commit(app: &mut Application, message: String) -> Result<()> {
             show_has_process_alert(app);
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// ブランチの選択
-fn select_branch(app: &mut Application) -> Result<()> {
+fn select_branch(app: &mut Application) -> Result<bool> {
     let branches = &app.app_state.repo_state.branches;
     let state = &mut app.app_state.ui_state.branch_screen_state;
     let index = state.selection.selected_index;
@@ -1458,11 +1543,11 @@ fn select_branch(app: &mut Application) -> Result<()> {
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
-    Ok(())
+    Ok(true)
 }
 
 /// ブランチの切り替え
-fn switch_branch(app: &mut Application) -> Result<()> {
+fn switch_branch(app: &mut Application) -> Result<bool> {
     let branches = &app.app_state.repo_state.branches;
     let index = app
         .app_state
@@ -1492,11 +1577,11 @@ fn switch_branch(app: &mut Application) -> Result<()> {
             }
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// ブランチ削除ダイアログを開く
-fn open_branch_delete_dialog(app: &mut Application) -> Result<()> {
+fn open_branch_delete_dialog(app: &mut Application) -> Result<bool> {
     let branches = &app.app_state.repo_state.branches;
     let index = app
         .app_state
@@ -1510,24 +1595,24 @@ fn open_branch_delete_dialog(app: &mut Application) -> Result<()> {
                 format!("Cannot delete the current branch '{}'", branch.name),
                 OperationLogKind::Alert,
             );
-            return Ok(());
+            return Ok(true);
         }
         let state = BranchDeleteDialogState::new(&branch.name);
         app.app_state.ui_state.dialog = Some(Dialog::BranchDelete(state));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// ブランチ削除オプションを切り替える
-fn toggle_branch_delete_option(app: &mut Application) -> Result<()> {
+fn toggle_branch_delete_option(app: &mut Application) -> Result<bool> {
     if let Some(Dialog::BranchDelete(state)) = &mut app.app_state.ui_state.dialog {
         state.selected_option = state.selected_option.toggle();
     }
-    Ok(())
+    Ok(true)
 }
 
 /// ブランチ削除を実行する
-fn confirm_delete_branch(app: &mut Application) -> Result<()> {
+fn confirm_delete_branch(app: &mut Application) -> Result<bool> {
     if let Some(Dialog::BranchDelete(state)) = &app.app_state.ui_state.dialog.take() {
         let branch_name = state.branch_name.clone();
         let force = state.selected_option == BranchDeleteOption::Force;
@@ -1547,11 +1632,11 @@ fn confirm_delete_branch(app: &mut Application) -> Result<()> {
                 .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// ブランチ作成
-fn create_branch(app: &mut Application, branch_name: &str) -> Result<()> {
+fn create_branch(app: &mut Application, branch_name: &str) -> Result<bool> {
     if let Some(Dialog::BranchCreate {
         state: _,
         textarea: _,
@@ -1568,10 +1653,10 @@ fn create_branch(app: &mut Application, branch_name: &str) -> Result<()> {
                 .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
         }
     }
-    Ok(())
+    Ok(true)
 }
 
-fn open_merge_dialog(app: &mut Application) -> Result<()> {
+fn open_merge_dialog(app: &mut Application) -> Result<bool> {
     // 現在ヘッドのブランチの場合はアラートを出す -> ダイアログは開かない
     let branches = &app.app_state.repo_state.branches;
     let index = app
@@ -1586,16 +1671,16 @@ fn open_merge_dialog(app: &mut Application) -> Result<()> {
                 format!("Cannot delete the current branch '{}'", branch.name),
                 OperationLogKind::Alert,
             );
-            return Ok(());
+            return Ok(true);
         }
         let state = BranchMergeDialogState::new(&branch.name);
         app.app_state.ui_state.dialog = Some(Dialog::BranchMerge(state));
     }
-    Ok(())
+    Ok(true)
 }
 
 // マージ処理の確定
-fn confirm_merge_branch(app: &mut Application, branch_name: &str) -> Result<()> {
+fn confirm_merge_branch(app: &mut Application, branch_name: &str) -> Result<bool> {
     // 選択オプションの特定
     if let Some(Dialog::BranchMerge(state)) = &app.app_state.ui_state.dialog.take() {
         let index = state.selected_option.selected_index;
@@ -1619,12 +1704,12 @@ fn confirm_merge_branch(app: &mut Application, branch_name: &str) -> Result<()> 
                 .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Push前の準備作業
 /// リモートの保有数によって処理を変更
-fn prepare_push(app: &mut Application) -> Result<()> {
+fn prepare_push(app: &mut Application) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         // Upstreamの有無を確認して対応を変更する
         runner::exec_check_upstream(app.git_service.clone(), app.sender.clone(), Operation::Push);
@@ -1633,11 +1718,11 @@ fn prepare_push(app: &mut Application) -> Result<()> {
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
-    Ok(())
+    Ok(true)
 }
 
 /// リベース前の準備
-fn prepare_rebase(app: &mut Application) -> Result<()> {
+fn prepare_rebase(app: &mut Application) -> Result<bool> {
     // ブランチ名の取り出し
     let index = app
         .app_state
@@ -1658,11 +1743,11 @@ fn prepare_rebase(app: &mut Application) -> Result<()> {
         // エラー処理
         bail!("failed to get branch name.");
     }
-    Ok(())
+    Ok(true)
 }
 
 /// リベース実行
-fn rebase(app: &mut Application, branch_name: &str) -> Result<()> {
+fn rebase(app: &mut Application, branch_name: &str) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         runner::exec_rebase(app.git_service.clone(), app.sender.clone(), branch_name);
     } else {
@@ -1670,17 +1755,11 @@ fn rebase(app: &mut Application, branch_name: &str) -> Result<()> {
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
-    Ok(())
+    Ok(true)
 }
 
 /// プッシュ前の確認ダイアログを表示
-fn open_push_confirm_dialog(app: &mut Application) -> Result<()> {
-    let remote = app
-        .app_state
-        .repo_state
-        .remotes
-        .get(0)
-        .ok_or_eyre("failed get remote")?;
+fn open_push_confirm_dialog(app: &mut Application, remote: String) -> Result<bool> {
     // カレントブランチ
     let branch = app
         .app_state
@@ -1691,26 +1770,31 @@ fn open_push_confirm_dialog(app: &mut Application) -> Result<()> {
         remote: remote.to_string(),
         branch_name: branch.name.to_string(),
         on_confirm: Message::Push {
-            remote: remote.clone(),
+            remote: remote,
             branch_name: branch.name.clone(),
             has_upstream: false,
         },
     };
     app.app_state.ui_state.dialog = Some(Dialog::PushConfirm(state));
-    Ok(())
+    Ok(true)
 }
 
-fn handle_push_confirm_dialog_accepted(app: &mut Application) -> Result<()> {
+fn handle_push_confirm_dialog_accepted(app: &mut Application) -> Result<bool> {
     if let Some(Dialog::PushConfirm(state)) = &mut app.app_state.ui_state.dialog.as_mut() {
         let message = std::mem::replace(&mut state.on_confirm, Message::None);
         app.app_state.ui_state.dialog = None;
         update(message, app)?;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// 確認ダイアログで確認した後のPushアクション
-fn push(app: &mut Application, remote: &str, branch_name: &str, has_upstream: bool) -> Result<()> {
+fn push(
+    app: &mut Application,
+    remote: &str,
+    branch_name: &str,
+    has_upstream: bool,
+) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         app.app_state
             .ui_state
@@ -1727,20 +1811,20 @@ fn push(app: &mut Application, remote: &str, branch_name: &str, has_upstream: bo
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
-    Ok(())
+    Ok(true)
 }
 
 /// 確認ダイアログでの確認後のアクション
-fn handle_confirm_dialog_accepted(app: &mut Application) -> Result<()> {
+fn handle_confirm_dialog_accepted(app: &mut Application) -> Result<bool> {
     if let Some(Dialog::Confirm(state)) = app.app_state.ui_state.dialog.as_mut() {
         let message = std::mem::replace(&mut state.on_confirm, Message::None);
         app.app_state.ui_state.dialog = None;
         update(message, app)?; // update関数を再帰呼び出し
     }
-    Ok(())
+    Ok(true)
 }
 
-fn prepare_pull(app: &mut Application) -> Result<()> {
+fn prepare_pull(app: &mut Application) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         app.app_state
             .ui_state
@@ -1751,10 +1835,14 @@ fn prepare_pull(app: &mut Application) -> Result<()> {
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
-    Ok(())
+    Ok(true)
 }
 
-fn confirm_upstream(app: &mut Application, has_upstream: bool, operation: Operation) -> Result<()> {
+fn confirm_upstream(
+    app: &mut Application,
+    has_upstream: bool,
+    operation: Operation,
+) -> Result<bool> {
     app.app_state.ui_state.remove_active_process();
     match operation {
         Operation::Pull => {
@@ -1785,10 +1873,12 @@ fn confirm_upstream(app: &mut Application, has_upstream: bool, operation: Operat
                 let remotes = &app.app_state.repo_state.remotes;
                 if remotes.len() > 1 {
                     // リモートが二つ以上ある場合は選択ダイアログを開く
-                    update(Message::OpenSelectRemoteDialog, app)?;
+                    open_select_remote_dialog(app, Operation::Push)?;
                 } else if remotes.len() == 1 {
                     // リモートが一つのみである場合は確認ダイアログを開く
-                    open_push_confirm_dialog(app)?;
+                    if let Some(remote) = remotes.get(0) {
+                        open_push_confirm_dialog(app, remote.clone())?;
+                    }
                 } else {
                     app.app_state
                         .ui_state
@@ -1798,10 +1888,38 @@ fn confirm_upstream(app: &mut Application, has_upstream: bool, operation: Operat
         }
         _ => {}
     }
-    Ok(())
+    Ok(true)
 }
 
-fn pull(app: &mut Application) -> Result<()> {
+fn open_select_remote_dialog(app: &mut Application, operation: Operation) -> Result<bool> {
+    let state = SelectRemoteDialogState::new(operation);
+    app.app_state.ui_state.dialog = Some(Dialog::SelectRemoteDialog(state));
+    Ok(true)
+}
+
+fn on_remote_selected(app: &mut Application) -> Result<bool> {
+    if let Some(Dialog::SelectRemoteDialog(state)) = &app.app_state.ui_state.dialog.take() {
+        let index = state.selection.selected_index;
+        let remotes = &app.app_state.repo_state.remotes;
+        let Some(remote) = remotes.get(index) else {
+            return Ok(false);
+        };
+
+        // operationによって場合分け
+        match state.operation {
+            Operation::Push => {
+                return open_push_confirm_dialog(app, remote.to_string());
+            }
+            Operation::Fetch => {
+                return fetch(app, remote.to_string());
+            }
+            _ => {}
+        };
+    }
+    Ok(true)
+}
+
+fn pull(app: &mut Application) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         app.app_state
             .ui_state
@@ -1813,18 +1931,22 @@ fn pull(app: &mut Application) -> Result<()> {
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
-    Ok(())
+    Ok(true)
 }
 
-fn open_confirm_dialog(app: &mut Application, message: String, on_confirm: Message) -> Result<()> {
+fn open_confirm_dialog(
+    app: &mut Application,
+    message: String,
+    on_confirm: Message,
+) -> Result<bool> {
     app.app_state.ui_state.dialog = Some(Dialog::Confirm(ConfirmDialogState {
         message,
         on_confirm,
     }));
-    Ok(())
+    Ok(true)
 }
 
-fn prepare_dicard_hunk(app: &mut Application) -> Result<()> {
+fn prepare_dicard_hunk(app: &mut Application) -> Result<bool> {
     let file_index = app
         .app_state
         .ui_state
@@ -1864,10 +1986,10 @@ fn prepare_dicard_hunk(app: &mut Application) -> Result<()> {
         patch,
     };
     open_confirm_dialog(app, message, on_confirm)?;
-    Ok(())
+    Ok(true)
 }
 
-fn discard_hunk(app: &mut Application, file: String, patch: String) -> Result<()> {
+fn discard_hunk(app: &mut Application, file: String, patch: String) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         runner::exec_discard_hunk(app.git_service.clone(), app.sender.clone(), file, patch);
     } else {
@@ -1875,11 +1997,14 @@ fn discard_hunk(app: &mut Application, file: String, patch: String) -> Result<()
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
-    Ok(())
+    Ok(true)
 }
 
-fn prepare_discard_file(app: &mut Application) -> Result<()> {
+fn prepare_discard_file(app: &mut Application) -> Result<bool> {
     let files = &app.app_state.repo_state.files;
+    if files.is_empty() {
+        return Ok(false);
+    }
     let state = &app.app_state.ui_state.file_screen_state;
     let file = files
         .get(state.file_select.selected_index)
@@ -1896,10 +2021,10 @@ fn prepare_discard_file(app: &mut Application) -> Result<()> {
             OperationLogKind::Alert,
         );
     }
-    Ok(())
+    Ok(true)
 }
 
-fn discard_file(app: &mut Application, file: String) -> Result<()> {
+fn discard_file(app: &mut Application, file: String) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         runner::exec_discard_file(app.git_service.clone(), app.sender.clone(), file);
     } else {
@@ -1907,10 +2032,10 @@ fn discard_file(app: &mut Application, file: String) -> Result<()> {
             .ui_state
             .add_log(PROCESS_PENDING_MSG, OperationLogKind::Alert);
     }
-    Ok(())
+    Ok(true)
 }
 
-fn prepare_reset(app: &mut Application) -> Result<()> {
+fn prepare_reset(app: &mut Application) -> Result<bool> {
     let index = app
         .app_state
         .ui_state
@@ -1923,10 +2048,10 @@ fn prepare_reset(app: &mut Application) -> Result<()> {
         &commit.hash,
         &commit.message,
     )));
-    Ok(())
+    Ok(true)
 }
 
-fn reset(app: &mut Application) -> Result<()> {
+fn reset(app: &mut Application) -> Result<bool> {
     // リセット
     if let Some(Dialog::ResetConfirm(state)) = &app.app_state.ui_state.dialog {
         let mode = match state.mode.selected_index {
@@ -1948,10 +2073,10 @@ fn reset(app: &mut Application) -> Result<()> {
     }
     // 確認画面を閉じる
     app.app_state.ui_state.dialog = None;
-    Ok(())
+    Ok(true)
 }
 
-fn prepare_revert(app: &mut Application) -> Result<()> {
+fn prepare_revert(app: &mut Application) -> Result<bool> {
     let index = app
         .app_state
         .ui_state
@@ -1972,10 +2097,10 @@ fn prepare_revert(app: &mut Application) -> Result<()> {
         parent_hashes: commit.parents.clone(),
         mainline: Default::default(),
     }));
-    Ok(())
+    Ok(true)
 }
 
-fn revert(app: &mut Application) -> Result<()> {
+fn revert(app: &mut Application) -> Result<bool> {
     if let Some(Dialog::RevertConfirmDialog(state)) = &app.app_state.ui_state.dialog {
         if !app.app_state.ui_state.has_process() {
             let mainline = state.is_merge.then_some(state.mainline.selected_index + 1);
@@ -1990,7 +2115,7 @@ fn revert(app: &mut Application) -> Result<()> {
         }
     }
     app.app_state.ui_state.dialog = None;
-    Ok(())
+    Ok(true)
 }
 
 fn show_has_process_alert(app: &mut Application) {
@@ -2003,7 +2128,10 @@ fn show_has_process_alert(app: &mut Application) {
 mod tests {
     use super::*;
     use crate::{
-        git::{model::GitFile, service::GitService},
+        git::{
+            model::{GitFile, RepositoryState},
+            service::GitService,
+        },
         ui::model::{FileScreenFocus, ProgressDialogState},
     };
     use std::{path::PathBuf, sync::mpsc};
@@ -2047,7 +2175,11 @@ mod tests {
         use std::os::windows::process::ExitStatusExt;
 
         ServiceResult {
-            repo_state,
+            snapshot: RepositorySnapshot {
+                repo_state,
+                unstaged_files: vec![],
+                staged_files: vec![],
+            },
             output: std::process::Output {
                 #[cfg(any(unix, windows))]
                 status: ExitStatusExt::from_raw(0),
@@ -2079,7 +2211,10 @@ mod tests {
         let _ = update(Message::OpenCommandPalette, &mut app);
         assert!(matches!(
             app.app_state.ui_state.dialog,
-            Some(Dialog::CommandPalette(_))
+            Some(Dialog::CommandPalette {
+                state: _,
+                textarea: _
+            })
         ));
 
         let _ = update(Message::CloseDialog, &mut app);

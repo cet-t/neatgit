@@ -1989,7 +1989,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "yagit"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "clap",
  "color-eyre",
@@ -1997,6 +1997,7 @@ dependencies = [
  "dotenvy",
  "ratatui",
  "ratatui-textarea",
+ "semver",
  "shell-words",
  "tempfile",
  "unicode-width",

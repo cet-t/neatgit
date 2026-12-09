@@ -13,6 +13,8 @@ pub mod common;
 pub mod dialog;
 pub mod file;
 pub mod footer;
+pub mod graph;
+pub mod guide;
 pub mod header;
 pub mod history;
 pub mod log;
@@ -23,9 +25,10 @@ pub mod state;
 /// 描画処理を行なう
 pub fn render(frame: &mut Frame, app: &mut Application) {
     // layout setting
-    let [header, body, sub, footer] = Layout::vertical([
+    let [header, body, guide, sub, footer] = Layout::vertical([
         Constraint::Length(3),
         Constraint::Min(1),
+        Constraint::Length(2),
         Constraint::Length(6),
         Constraint::Length(1),
     ])
@@ -51,6 +54,7 @@ pub fn render(frame: &mut Frame, app: &mut Application) {
     footer::render(frame, app, footer);
     state::render(frame, app, sub_left);
     history::render(frame, app, sub_right);
+    guide::render(frame, app, guide);
 
     dialog::command_pad::render(frame, app, frame.area());
     dialog::commit::render(frame, app, frame.area());
@@ -63,4 +67,5 @@ pub fn render(frame: &mut Frame, app: &mut Application) {
     dialog::reset_confirm::render(frame, app, frame.area());
     dialog::revert_confirm_dialog::render(frame, app, frame.area());
     dialog::combine_confirm::render(frame, app, frame.area());
+    dialog::select_remote::render(frame, app, frame.area());
 }

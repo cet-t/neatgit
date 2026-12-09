@@ -91,7 +91,8 @@ pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
     let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
         .end_symbol(None)
         .begin_symbol(None);
-    let mut scrollbar_state = ScrollbarState::new(app.app_state.repo_state.files.len());
+    let mut scrollbar_state = ScrollbarState::new(app.app_state.repo_state.files.len())
+        .position(state.file_select.selected_index);
 
     // 未インデックスHunk表示用ペイン
     let unstaged_hunks_pane = Paragraph::new(if let Some(file) = u_file {

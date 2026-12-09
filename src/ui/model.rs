@@ -8,6 +8,7 @@ use crate::{
         Commit, CommitDetail, DiffFile, FileStatus, GitFile, OperationState, RepositoryState,
     },
     message::{Message, Operation},
+    ui::graph::Graph,
 };
 
 // UIの状態を保持する構造体
@@ -54,7 +55,9 @@ impl UiState {
     }
 }
 
-pub const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+pub const SPINNER_FRAMES: [&str; 7] = [
+    "[    ]", "[=   ]", "[==  ]", "[=== ]", "[ ===]", "[  ==]", "[   =]",
+];
 
 pub trait ScreenState {
     fn reset_cursor(&mut self);
@@ -134,6 +137,7 @@ pub struct LogScreenState {
     pub select_to: Option<usize>,
     pub list_state: ListState,
     pub detail_list_state: ListState,
+    pub graph_engin: Graph,
 }
 
 impl LogScreenState {
@@ -205,6 +209,7 @@ impl ScreenState for FileScreenState {
     fn reset_cursor(&mut self) {
         self.file_select.selected_index = 0;
         self.staged_cursor.selected_index = 0;
+        self.unstaged_cursor.selected_index = 0;
         self.focus = FileScreenFocus::Files;
     }
 }
@@ -281,6 +286,7 @@ pub struct StashScreenState {
 // Dialog State
 #[derive(Debug, Default)]
 pub struct CommandDialogState {}
+
 #[derive(Debug, Default)]
 pub struct CommitDialogState {
     pub operation: Operation,
@@ -409,7 +415,10 @@ pub enum Screen {
 
 #[derive(Debug)]
 pub enum Dialog {
-    CommandPalette(CommandDialogState),
+    CommandPalette {
+        state: CommandDialogState,
+        textarea: TextArea<'static>,
+    },
     Commit {
         state: CommitDialogState,
         textarea: TextArea<'static>,
@@ -426,6 +435,7 @@ pub enum Dialog {
     ResetConfirm(ResetConfirmDialogState),
     RevertConfirmDialog(RevertConfirmDialogState),
     CombineCommitDialog(CombineCommitDialogState),
+    SelectRemoteDialog(SelectRemoteDialogState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -475,6 +485,23 @@ impl CombineCommitDialogState {
         Self {
             count,
             mode: ListSelection::default(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct SelectRemoteDialogState {
+    pub selection: ListSelection,
+    pub list_state: ListState,
+    pub operation: Operation,
+}
+
+impl SelectRemoteDialogState {
+    pub fn new(operation: Operation) -> Self {
+        Self {
+            selection: ListSelection::default(),
+            list_state: ListState::default(),
+            operation,
         }
     }
 }

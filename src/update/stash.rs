@@ -6,7 +6,7 @@ use super::*;
 use crate::{app::Application, git::runner};
 
 /// スタッシュセーブ
-pub fn save(app: &mut Application) -> Result<()> {
+pub fn save(app: &mut Application) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         let state = &mut app.app_state.ui_state.stash_screen_state;
         let message = std::mem::replace(&mut state.save_message, None);
@@ -14,11 +14,11 @@ pub fn save(app: &mut Application) -> Result<()> {
     } else {
         show_has_process_alert(app);
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Apply, Pop, Dropの処理を扱う
-pub fn handle_stash_ope(app: &mut Application, operation: Operation) -> Result<()> {
+pub fn handle_stash_ope(app: &mut Application, operation: Operation) -> Result<bool> {
     let stashes = &app.app_state.repo_state.stashes;
     let state = &app.app_state.ui_state.stash_screen_state;
     let index = state.selection.selected_index;
@@ -53,11 +53,25 @@ pub fn handle_stash_ope(app: &mut Application, operation: Operation) -> Result<(
     } else {
         show_has_process_alert(app);
     }
-    Ok(())
+    Ok(true)
+}
+
+pub fn prepare_stash_save(app: &mut Application) -> Result<bool> {
+    let repo_state = &app.app_state.repo_state;
+    let ui_state = &mut app.app_state.ui_state;
+    let on_confirm = Message::StashSave;
+    let message = "Stash all current changes?".to_string();
+    if !repo_state.files.is_empty() {
+        ui_state.dialog = Some(Dialog::Confirm(ConfirmDialogState {
+            message,
+            on_confirm,
+        }));
+    }
+    Ok(true)
 }
 
 /// Apply, Pop, Dropの処理の準備
-pub fn prepare_ope(app: &mut Application, operation: Operation) -> Result<()> {
+pub fn prepare_ope(app: &mut Application, operation: Operation) -> Result<bool> {
     let ui_state = &mut app.app_state.ui_state;
     let screen_state = &ui_state.stash_screen_state;
     let index = screen_state.selection.selected_index;
@@ -80,5 +94,5 @@ pub fn prepare_ope(app: &mut Application, operation: Operation) -> Result<()> {
         message,
         on_confirm,
     }));
-    Ok(())
+    Ok(true)
 }

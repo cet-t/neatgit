@@ -7,7 +7,7 @@ use crate::{
     ui::model::{
         BranchCreateDialogState, BranchDeleteDialogState, BranchMergeDialogState,
         CombineCommitDialogState, CombineMode, CommandDialogState, CommitDialogState, Dialog,
-        FileScreenFocus, Mode, PushConfirmDialogState, Screen, UiState,
+        FileScreenFocus, Mode, PushConfirmDialogState, Screen, SelectRemoteDialogState, UiState,
     },
 };
 
@@ -38,9 +38,11 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
 
         // 各ダイアログ固有のキーバインド
         match dialog {
-            Dialog::CommandPalette(state) => handle_command_palette_event(event, state),
+            Dialog::CommandPalette { state, textarea } => {
+                handle_command_palette_event(event, state, textarea)
+            }
             Dialog::Commit { state, textarea } => {
-                handle_commit_dialog_event(event, state, &textarea)
+                handle_commit_dialog_event(event, state, textarea)
             }
             Dialog::BranchCreate { state, textarea } => {
                 handle_branch_create_dialog_event(event, state, textarea)
@@ -53,6 +55,7 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
             Dialog::ResetConfirm(_) => handle_reset_confirm_dialog_event(event),
             Dialog::RevertConfirmDialog(_) => handle_revert_confirm_dialog_event(event),
             Dialog::CombineCommitDialog(state) => handle_combine_dialog_event(event, state),
+            Dialog::SelectRemoteDialog(state) => handle_select_remote_dialog(event, state),
         }
     } else {
         // グローバルキーバインド (q, 1~4, ?, :, F, R)
@@ -98,8 +101,20 @@ fn handle_dialog_common_event(event: &KeyEvent) -> Option<Message> {
 }
 
 /// コマンドパレットのキーバインドを定義
-fn handle_command_palette_event(_event: &KeyEvent, _dialog: &CommandDialogState) -> Message {
-    Message::None
+fn handle_command_palette_event(
+    key: &KeyEvent,
+    _dialog: &CommandDialogState,
+    textarea: &TextArea,
+) -> Message {
+    match key.code {
+        KeyCode::Enter => {
+            let Some(command) = textarea.lines().first() else {
+                return Message::None;
+            };
+            Message::PrepareExecCommand(command.to_string())
+        }
+        _ => Message::UpdateTextArea(*key),
+    }
 }
 
 /// Commit Dialogのキーバインドを定義
@@ -203,6 +218,15 @@ fn handle_combine_dialog_event(event: &KeyEvent, state: &CombineCommitDialogStat
             1 => Message::Combine(CombineMode::Fixup),
             _ => Message::None,
         },
+        _ => Message::None,
+    }
+}
+
+fn handle_select_remote_dialog(key: &KeyEvent, _state: &SelectRemoteDialogState) -> Message {
+    match key.code {
+        KeyCode::Enter => Message::RemoteSelected,
+        KeyCode::Down | KeyCode::Char('j') => Message::SelectNext,
+        KeyCode::Up | KeyCode::Char('k') => Message::SelectPrev,
         _ => Message::None,
     }
 }
@@ -321,8 +345,8 @@ fn handle_branch_screen_event(
             KeyCode::Enter => Message::BranchSelected,
             KeyCode::Char('s') => Message::Switch,
             KeyCode::Char('n') => Message::OpenBranchCreateDialog,
-            KeyCode::Char('M') => Message::OpenMergeDialog,
-            KeyCode::Char('B') => Message::PrepareRebase,
+            KeyCode::Char('m') => Message::OpenMergeDialog,
+            KeyCode::Char('b') => Message::PrepareRebase,
             KeyCode::Char('u') => {
                 if key.modifiers.contains(KeyModifiers::CONTROL) {
                     Message::JumpUp
@@ -382,7 +406,6 @@ fn handle_stash_screen_event(
             KeyCode::Enter => Message::StashSelected,
             KeyCode::PageUp => Message::JumpUp,
             KeyCode::PageDown => Message::JumpDown,
-            KeyCode::Char('s') => Message::StashSave,
             KeyCode::Char('p') => Message::PrepareStashPop,
             KeyCode::Char('a') => Message::PrepareStashApply,
             KeyCode::Char('u') => {
@@ -441,7 +464,8 @@ fn handle_file_screen_event(
             KeyCode::PageUp => Message::JumpUp,
             KeyCode::PageDown => Message::JumpDown,
             KeyCode::Enter => Message::FileSelected,
-            KeyCode::Char('C') => Message::OpenCommitDialog(Operation::Commit),
+            KeyCode::Char('s') => Message::PrepareStashSave,
+            KeyCode::Char('c') => Message::OpenCommitDialog(Operation::Commit),
             KeyCode::Char('!') => Message::PrepareDiscardFile,
             KeyCode::Char('u') => {
                 if event.modifiers.contains(KeyModifiers::CONTROL) {
@@ -564,7 +588,10 @@ mod tests {
         let mut ui = UiState::default();
 
         // コマンドパレットダイアログ中
-        ui.dialog = Some(Dialog::CommandPalette(Default::default()));
+        ui.dialog = Some(Dialog::CommandPalette {
+            state: CommandDialogState::default(),
+            textarea: TextArea::default(),
+        });
         let event_esc = make_key_event(KeyCode::Esc);
         assert!(matches!(
             event_to_message(&event_esc, &ui),

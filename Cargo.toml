@@ -1,8 +1,9 @@
 [package]
 name = "yagit"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 edition = "2024"
 rust-version = "1.85.0"
+default-run = "yagit"
 
 
 [dependencies]
@@ -12,6 +13,7 @@ crossterm = "0.29.0"
 dotenvy = "0.15.7"
 ratatui = "0.30.2"
 ratatui-textarea = "0.9.2"
+semver = "1.0.28"
 shell-words = "1.1.0"
 unicode-width = "0.2.2"
 uuid = { version = "1.26.1", features = ["v4"] }

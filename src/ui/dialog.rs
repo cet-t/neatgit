@@ -9,3 +9,4 @@ pub mod progress;
 pub mod push_confirm;
 pub mod reset_confirm;
 pub mod revert_confirm_dialog;
+pub mod select_remote;
