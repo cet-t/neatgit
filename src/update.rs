@@ -2616,10 +2616,14 @@ mod tests {
         app.app_state.repo_state.branches = vec![
             crate::git::model::Branch {
                 name: "main".to_string(),
+                commit_hash: "0000000".to_string(),
+                branch_type: crate::git::model::BranchType::Local,
                 is_head: true,
             },
             crate::git::model::Branch {
                 name: "feature/test".to_string(),
+                commit_hash: "1111111".to_string(),
+                branch_type: crate::git::model::BranchType::Local,
                 is_head: false,
             },
         ];

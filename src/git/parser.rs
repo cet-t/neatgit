@@ -746,33 +746,56 @@ a|b|c|d|
 
     #[test]
     fn test_parse_branch() {
-        let output = "*\tmain\n\tdevelop\n\tfeature/login\n".to_string();
+        let output = [
+            "refs/heads/main\0main\0abc1234\0\0*",
+            "refs/heads/develop\0develop\0def5678\0\0 ",
+            "refs/heads/feature/login\0feature/login\0999aaaa\0\0 ",
+            "",
+        ]
+        .join("\n");
 
         let branches = parse_branch(output);
 
         assert_eq!(branches.len(), 3);
         assert!(branches[0].is_head);
         assert_eq!(branches[0].name, "main");
+        assert_eq!(branches[0].commit_hash, "abc1234");
+        assert_eq!(branches[0].branch_type, BranchType::Local);
 
         assert!(!branches[1].is_head);
         assert_eq!(branches[1].name, "develop");
+        assert_eq!(branches[1].commit_hash, "def5678");
+        assert_eq!(branches[1].branch_type, BranchType::Local);
+
+        assert!(!branches[2].is_head);
+        assert_eq!(branches[2].name, "feature/login");
+        assert_eq!(branches[2].commit_hash, "999aaaa");
+        assert_eq!(branches[2].branch_type, BranchType::Local);
     }
 
     #[test]
     fn test_parse_branch_edge_cases() {
-        // リモートブランチや特殊なフォーマット
-        let output = "\
-* (HEAD detached at 1234567)
-  remotes/origin/main
-  \
-"
-        .to_string();
+        // リモートブランチ、symref、不正フォーマット、対象外refの扱い
+        let output = [
+            "refs/heads/main\0main\01111111\0\0*",
+            "refs/remotes/origin/HEAD\0origin/HEAD\01111111\0refs/remotes/origin/main\0 ",
+            "refs/remotes/origin/main\0origin/main\02222222\0\0 ",
+            "refs/tags/v1.0.0\0v1.0.0\03333333\0\0 ",
+            "invalid_line_without_nul",
+            "   ",
+        ]
+        .join("\n");
         let branches = parse_branch(output);
         assert_eq!(branches.len(), 2);
         assert!(branches[0].is_head);
-        assert_eq!(branches[0].name, "(HEAD detached at 1234567)");
+        assert_eq!(branches[0].name, "main");
+        assert_eq!(branches[0].commit_hash, "1111111");
+        assert_eq!(branches[0].branch_type, BranchType::Local);
+
         assert!(!branches[1].is_head);
-        assert_eq!(branches[1].name, "remotes/origin/main");
+        assert_eq!(branches[1].name, "origin/main");
+        assert_eq!(branches[1].commit_hash, "2222222");
+        assert_eq!(branches[1].branch_type, BranchType::Remote);
     }
 
     #[test]
