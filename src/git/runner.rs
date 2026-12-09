@@ -226,9 +226,9 @@ pub fn exec_push(
 }
 
 /// プルの実行
-pub fn exec_pull(git: GitService, sender: Sender<Message>) {
+pub fn exec_pull(git: GitService, sender: Sender<Message>, remote_branch: Option<String>) {
     let log_msg = format!("Pulled changes from remote branch");
-    thread::spawn(move || match git.pull() {
+    thread::spawn(move || match git.pull(remote_branch.as_deref()) {
         Ok(state) => sender.send(Message::GitFinished(state, log_msg)),
         Err(e) => sender.send(Message::GitFailed(e)),
     });

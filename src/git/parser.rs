@@ -1,8 +1,8 @@
 use color_eyre::eyre::{OptionExt, Result};
 
 use crate::git::model::{
-    Branch, Commit, CommitDetail, DiffFile, DiffLine, DiffLineKind, DiffStat, FileStatus, GitFile,
-    Hunk, HunkHeader, Stash,
+    Branch, BranchType, Commit, CommitDetail, DiffFile, DiffLine, DiffLineKind, DiffStat,
+    FileStatus, GitFile, Hunk, HunkHeader, Stash,
 };
 use std::{path::PathBuf, vec};
 
@@ -196,18 +196,34 @@ pub fn parse_log(output: String) -> Vec<Commit> {
 
 pub fn parse_branch(output: String) -> Vec<Branch> {
     let mut branches = Vec::new();
-    for line in output.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+    for line in output.split('\n') {
+        let chunk: Vec<&str> = line.split('\0').collect();
+
+        if chunk.len() != 5 {
             continue;
         }
-        let is_head = trimmed.starts_with('*');
-        let name = if is_head {
-            trimmed.trim_start_matches('*').trim().to_string()
+
+        if !(chunk[0].starts_with("refs/heads/") || chunk[0].starts_with("refs/remotes/")) {
+            continue;
+        }
+
+        let branch_type = if chunk[0].starts_with("refs/heads/") {
+            BranchType::Local
         } else {
-            trimmed.to_string()
+            BranchType::Remote
         };
-        branches.push(Branch { name, is_head });
+        let name = chunk[1].to_string();
+        let commit_hash = chunk[2].to_string();
+        let symref = chunk[3];
+        let is_head = chunk[4] == "*";
+        if symref.is_empty() {
+            branches.push(Branch {
+                name,
+                commit_hash,
+                branch_type,
+                is_head,
+            });
+        }
     }
     branches
 }

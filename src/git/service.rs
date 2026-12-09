@@ -28,7 +28,7 @@ impl GitService {
     pub fn load_repository_state(&self) -> Result<RepositorySnapshot> {
         let repo_state = RepositoryState {
             root_path: self.root_path.clone(),
-            branches: parse_branch(command::branch(&self.root_path)?),
+            branches: parse_branch(command::get_branch(&self.root_path)?),
             commits: parse_log(command::log(&self.root_path, None)?),
             remotes: command::get_remote(&self.root_path)?
                 .lines()
@@ -80,8 +80,8 @@ impl GitService {
     // Gitで使える機能は以下に追加する
 
     /// pullコマンドを実行しGitの状態を返す
-    pub fn pull(&self) -> Result<ServiceResult> {
-        let output = command::pull(&self.root_path)?;
+    pub fn pull(&self, remote_branch: Option<&str>) -> Result<ServiceResult> {
+        let output = command::pull(&self.root_path, remote_branch)?;
         let snapshot = self.load_repository_state()?;
         Ok(ServiceResult { snapshot, output })
     }

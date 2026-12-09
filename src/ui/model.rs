@@ -436,6 +436,7 @@ pub enum Dialog {
     RevertConfirmDialog(RevertConfirmDialogState),
     CombineCommitDialog(CombineCommitDialogState),
     SelectRemoteDialog(SelectRemoteDialogState),
+    SelectRemoteBranchDialog(SelectRemoteBranchDialogState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -504,6 +505,12 @@ impl SelectRemoteDialogState {
             operation,
         }
     }
+}
+
+#[derive(Debug, Default)]
+pub struct SelectRemoteBranchDialogState {
+    pub selection: ListSelection,
+    pub list_state: ListState,
 }
 
 /// コミットのまとめ方の種類
