@@ -11,15 +11,10 @@ use crate::app::Application;
 
 pub fn render(frame: &mut Frame, app: &Application, area: Rect) {
     let [left, right] =
-        Layout::horizontal([Constraint::Min(1), Constraint::Length(20)]).areas(area);
+        Layout::horizontal([Constraint::Min(1), Constraint::Length(22)]).areas(area);
 
     let version = env!("CARGO_PKG_VERSION");
-    let version_info = vec![
-        Span::from("Donate").blue().underlined(),
-        Span::from(" v"),
-        Span::from(version),
-        Span::from(" "),
-    ];
+    let version_info = vec![Span::from(" v"), Span::from(version), Span::from(" ")];
     let version_line = Line::from(version_info).alignment(Alignment::Right);
 
     let command_msg = vec![
