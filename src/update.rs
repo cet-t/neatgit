@@ -422,6 +422,7 @@ fn combine(app: &mut Application, mode: CombineMode) -> Result<bool> {
             );
             // 複数選択モード解除
             screen_state.mode = Mode::List;
+            screen_state.selection.selected_index = from; // 配列の範囲外に溢れないようにする
         }
         _ => {
             bail!("failed to get selection commits range.");
