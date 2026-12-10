@@ -223,10 +223,10 @@ impl GitService {
         &self,
         todo_path: &Path,
         reword_path: &Path,
-        rebase_depth: usize,
+        base_point: &str,
     ) -> Result<ServiceResult> {
         let output =
-            command::interactive_rebase(&self.root_path, todo_path, reword_path, rebase_depth)?;
+            command::interactive_rebase(&self.root_path, todo_path, reword_path, base_point)?;
         let snapshot = self.load_repository_state()?;
         Ok(ServiceResult { snapshot, output })
     }

@@ -366,11 +366,11 @@ pub fn interactive_rebase(
     repo_path: &Path,
     todo_path: &Path,
     reword_path: &Path,
-    rebase_depth: usize,
+    base_point: &str,
 ) -> Result<Output> {
     let git_editor = dotenvy::var("YAGIT_GIT_EDITOR").unwrap_or("yagit edit-helper".to_string());
-    let depth = format!("HEAD~{}", rebase_depth);
-    let args = &["rebase", "-i", &depth];
+    let target = format!("{}^", base_point);
+    let args = &["rebase", "-i", &target];
     let output = Command::new("git")
         .current_dir(repo_path)
         .env(
@@ -390,6 +390,19 @@ pub fn interactive_rebase(
     }
 
     Ok(output)
+}
+
+/// 第一親経路のマージコミットを取得
+pub fn get_first_parent_marge_commit(repo_path: &Path, base_point: &str) -> Result<Output> {
+    let range = format!("{}^..HEAD", base_point);
+    let check = git_output(
+        repo_path,
+        &["rev-list", "--first-parent", "--merges", &range],
+    )?;
+    if !check.status.success() {
+        bail!("failed get merge commit for prepare combine commit");
+    }
+    Ok(check)
 }
 
 /// スタッシュのパッチを表示
