@@ -27,13 +27,15 @@ use crate::{
     message::{Message, Operation},
     ui::{
         common::{self, calc_commit_detail_row},
+        dialog::help::help_line_count,
         model::{
             BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
             BranchMergeDialogState, CombineCommitDialogState, CombineMode, CommandDialogState,
-            CommitDialogState, ConfirmDialogState, Dialog, DiffFileView, FileScreenFocus, HunkMeta,
-            Mode, OperationLogKind, PendingHunkFocus, PushConfirmDialogState, RepositorySummary,
-            ResetConfirmDialogState, RevertConfirmDialogState, Screen, ScreenState,
-            SelectRemoteBranchDialogState, SelectRemoteDialogState,
+            CommitDialogState, ConfirmDialogState, Dialog, DiffFileView, FileScreenFocus,
+            HelpDialogState, HunkMeta, Mode, OperationLogKind, PendingHunkFocus,
+            PushConfirmDialogState, RepositorySummary, ResetConfirmDialogState,
+            RevertConfirmDialogState, Screen, ScreenState, SelectRemoteBranchDialogState,
+            SelectRemoteDialogState,
         },
     },
 };
@@ -52,6 +54,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<bool> {
         Message::NavigateTo(screen) => navigate_to(screen, app),
         Message::NextScreen => next_screen(app),
         Message::OpenCommandPalette => open_command_palette(app),
+        Message::OpenHelpDialog => open_help_dialog(app),
         Message::OpenBranchCreateDialog => open_branch_create_dialog(app),
         Message::OpenBranchDeleteDialog => open_branch_delete_dialog(app),
         Message::ToggleBranchDeleteOption => toggle_branch_delete_option(app),
@@ -613,6 +616,13 @@ fn open_command_palette(app: &mut Application) -> Result<bool> {
     Ok(true)
 }
 
+/// Helpダイアログを開く
+fn open_help_dialog(app: &mut Application) -> Result<bool> {
+    let state = HelpDialogState::new(help_line_count());
+    app.app_state.ui_state.dialog = Some(Dialog::Help(state));
+    Ok(true)
+}
+
 /// Branch作成ダイアログを開く
 fn open_branch_create_dialog(app: &mut Application) -> Result<bool> {
     let state = BranchCreateDialogState {};
@@ -708,6 +718,9 @@ fn select_next(app: &mut Application) -> Result<bool> {
             Dialog::SelectRemoteBranchDialog(state) => {
                 let branches = &app.app_state.repo_state.get_remote_branches();
                 state.selection.select_next(branches.len());
+            }
+            Dialog::Help(state) => {
+                state.scroll.select_next(state.total_lines);
             }
             _ => {}
         };
@@ -863,6 +876,9 @@ fn select_prev(app: &mut Application) -> Result<bool> {
             Dialog::SelectRemoteBranchDialog(state) => {
                 state.selection.select_prev();
             }
+            Dialog::Help(state) => {
+                state.scroll.select_prev();
+            }
             _ => {}
         };
     } else {
@@ -939,6 +955,12 @@ fn select_prev(app: &mut Application) -> Result<bool> {
 /// カーソルを大きく上に移動
 fn jump_up(app: &mut Application) -> Result<bool> {
     let ui_state = &mut app.app_state.ui_state;
+    if let Some(dialog) = ui_state.dialog.as_mut() {
+        if let Dialog::Help(state) = dialog {
+            state.scroll.jump_up();
+        }
+        return Ok(true);
+    }
     match ui_state.current_screen {
         Screen::Log => {
             if ui_state.log_screen_state.mode == Mode::List {
@@ -984,6 +1006,12 @@ fn jump_up(app: &mut Application) -> Result<bool> {
 /// カーソルを大きく下に移動
 fn jump_down(app: &mut Application) -> Result<bool> {
     let ui_state = &mut app.app_state.ui_state;
+    if let Some(dialog) = ui_state.dialog.as_mut() {
+        if let Dialog::Help(state) = dialog {
+            state.scroll.jump_down(state.total_lines);
+        }
+        return Ok(true);
+    }
     let repo_state = &app.app_state.repo_state;
     match ui_state.current_screen {
         Screen::Log => {
@@ -2680,5 +2708,56 @@ mod tests {
         // 5. ConfirmDeleteBranch -> 実行中
         let _ = update(Message::ConfirmDeleteBranch, &mut app);
         assert!(app.app_state.ui_state.has_process());
+    }
+
+    #[test]
+    fn test_help_dialog_open_scroll_and_close() {
+        let mut app = create_test_app();
+
+        // Helpダイアログを開く
+        let res = update(Message::OpenHelpDialog, &mut app).expect("open help dialog");
+        assert!(res);
+        let total = match &app.app_state.ui_state.dialog {
+            Some(Dialog::Help(state)) => {
+                assert_eq!(state.scroll.selected_index, 0);
+                assert!(state.total_lines > 10);
+                state.total_lines
+            }
+            _ => panic!("Dialog::Help should be open"),
+        };
+
+        // 1行下へ・1行上へ
+        update(Message::SelectNext, &mut app).expect("select next");
+        if let Some(Dialog::Help(state)) = &app.app_state.ui_state.dialog {
+            assert_eq!(state.scroll.selected_index, 1);
+        } else {
+            panic!("Dialog::Help should be open");
+        }
+
+        update(Message::SelectPrev, &mut app).expect("select prev");
+        if let Some(Dialog::Help(state)) = &app.app_state.ui_state.dialog {
+            assert_eq!(state.scroll.selected_index, 0);
+        } else {
+            panic!("Dialog::Help should be open");
+        }
+
+        // 10行ジャンプ下・上
+        update(Message::JumpDown, &mut app).expect("jump down");
+        if let Some(Dialog::Help(state)) = &app.app_state.ui_state.dialog {
+            assert_eq!(state.scroll.selected_index, 10.min(total - 1));
+        } else {
+            panic!("Dialog::Help should be open");
+        }
+
+        update(Message::JumpUp, &mut app).expect("jump up");
+        if let Some(Dialog::Help(state)) = &app.app_state.ui_state.dialog {
+            assert_eq!(state.scroll.selected_index, 0);
+        } else {
+            panic!("Dialog::Help should be open");
+        }
+
+        // 閉じる
+        update(Message::CloseDialog, &mut app).expect("close dialog");
+        assert!(app.app_state.ui_state.dialog.is_none());
     }
 }
