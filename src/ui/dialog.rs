@@ -5,6 +5,7 @@ pub mod combine_confirm;
 pub mod command_pad;
 pub mod commit;
 pub mod confirm;
+pub mod help;
 pub mod progress;
 pub mod push_confirm;
 pub mod reset_confirm;
