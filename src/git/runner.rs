@@ -292,11 +292,11 @@ pub fn exec_interactive_rebase(
     sender: Sender<Message>,
     todo_path: PathBuf,
     reword_path: PathBuf,
-    rebase_depth: usize,
+    base_point: String,
     log_message: String,
 ) {
     thread::spawn(
-        move || match git.interactive_rebase(&todo_path, &reword_path, rebase_depth) {
+        move || match git.interactive_rebase(&todo_path, &reword_path, &base_point) {
             Ok(state) => sender.send(Message::GitFinished(state, log_message)),
             Err(e) => sender.send(Message::GitFailed(e)),
         },

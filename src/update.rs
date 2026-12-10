@@ -19,6 +19,7 @@ use crate::{
     app::Application,
     file,
     git::{
+        command,
         model::{Commit, CommitDetail, DiffFile, FileStatus, MergeOption, ResetMode},
         patch::create_hunk_patch,
         runner,
@@ -363,11 +364,18 @@ fn prepare_combine(app: &mut Application) -> Result<bool> {
             let from = f.min(t);
             let to = f.max(t);
 
-            let todo_commits = &app.app_state.repo_state.commits[from..to + 1];
+            let commits = &app.app_state.repo_state.commits;
+            let todo_commits = &commits[from..=to];
             let check: Vec<&Commit> = todo_commits
                 .into_iter()
                 .filter(|commit| commit.is_merge())
                 .collect();
+
+            // 経路にマージコミットを含むか
+            let route_check = command::get_first_parent_marge_commit(
+                &app.git_service.root_path,
+                &commits[to].hash,
+            )?;
             if to == from {
                 // 一つしか選択されなかった場合
                 let alert_msg = "Please select at least two commits to combine.";
@@ -377,6 +385,12 @@ fn prepare_combine(app: &mut Application) -> Result<bool> {
             } else if !check.is_empty() {
                 // マージコミットを含んでいた場合
                 let alert_msg = "Cannot combine commits containing merge commits.";
+                app.app_state
+                    .ui_state
+                    .add_log(alert_msg, OperationLogKind::Alert);
+            } else if !route_check.stdout.is_empty() {
+                // ターゲットから最新コミットまでにマージコミットが存在した場合
+                let alert_msg = "Cannot combine commits across merge commits.";
                 app.app_state
                     .ui_state
                     .add_log(alert_msg, OperationLogKind::Alert);
@@ -396,6 +410,7 @@ fn prepare_combine(app: &mut Application) -> Result<bool> {
 /// コミットをまとめる処理
 fn combine(app: &mut Application, mode: CombineMode) -> Result<bool> {
     let screen_state = &mut app.app_state.ui_state.log_screen_state;
+    let commits = &app.app_state.repo_state.commits;
     let save_dir = &app.app_state.temp_file_dir;
     let mut reword_path: PathBuf = PathBuf::default();
     let mut log_message: String = "Combine commits by fixup".to_string();
@@ -403,7 +418,7 @@ fn combine(app: &mut Application, mode: CombineMode) -> Result<bool> {
         (Some(f), Some(t)) => {
             let from = f.min(t);
             let to = f.max(t);
-            let todo_commits = &app.app_state.repo_state.commits[0..to + 1];
+            let todo_commits = &commits[0..=to];
             // todoファイルを作成
             let todo_path = file::create_combine_todo(todo_commits, from, to, mode, save_dir)?;
             // editファイルを作成
@@ -420,7 +435,7 @@ fn combine(app: &mut Application, mode: CombineMode) -> Result<bool> {
                 app.sender.clone(),
                 todo_path,
                 reword_path,
-                to + 1,
+                commits[to].hash.clone(),
                 log_message,
             );
             // 複数選択モード解除
@@ -1534,7 +1549,7 @@ fn amend_commit(app: &mut Application, message: String) -> Result<bool> {
                 runner::exec_amend_commit(app.git_service.clone(), app.sender.clone(), message);
             } else {
                 // reword, editファイルを生成
-                let commits = &app.app_state.repo_state.commits[0..(index + 1)];
+                let commits = &app.app_state.repo_state.commits[0..=index];
                 let todo_path = file::create_reword_todo_file(
                     commits,
                     &commit.hash,
@@ -1548,7 +1563,7 @@ fn amend_commit(app: &mut Application, message: String) -> Result<bool> {
                     app.sender.clone(),
                     todo_path,
                     reword_path,
-                    index + 1,
+                    commits[index].hash.clone(),
                     "Edit commit message".to_string(),
                 );
             }
