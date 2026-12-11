@@ -1,6 +1,6 @@
 ## Contributing
 
-Yagit is currently maintained as a personal project.
+NeatGit is currently maintained as a personal project.
 
 At this time, we are not accepting pull requests.
 
