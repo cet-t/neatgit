@@ -35,6 +35,12 @@ I was a fan of TUI Git clients such as `Tig`, `Lazygit`, and `Gitui`. These tool
 - Git 2.30 or later
 - A terminal emulator with color support
 
+## Platform Support
+
+Currently, NeatGit has only been tested on Linux.
+
+Windows and macOS support has not been verified.
+
 ## Build and Install
 
 NeatGit is a Cargo-managed project. Build it with `cargo build`:
