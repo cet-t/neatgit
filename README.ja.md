@@ -236,7 +236,7 @@ NeatGitは現在alpha版として開発中です。
 
 ## ライセンス
 
-NeatGitは[MIT](https://opensource.org/license/mit)のライセンスで配布されています。
+NeatGitは[MIT](LICENCE)のライセンスで配布されています。
 
 ## 著者
 
