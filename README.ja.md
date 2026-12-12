@@ -80,7 +80,7 @@ neatgit --help
 ### バージョン表示
 
 ```
-neatgit -V
+neatgit --version
 ```
 
 ## キーバインド
@@ -108,6 +108,7 @@ neatgit -V
 |P|git push|
 |L|git pull|
 |:|コマンド入力|
+|?|ヘルプを開く|
 |q|終了|
 
 ### Log画面

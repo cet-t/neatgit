@@ -79,7 +79,7 @@ neatgit --help
 ### Show Version
 
 ```
-neatgit -V
+neatgit --version
 ```
 
 ## Key Bindings
@@ -106,6 +106,7 @@ Key bindings follow a Vim-like style, making the interface intuitive for people 
 |P|git push|
 |L|git pull|
 |:|Enter a command|
+|?|Open Help|
 |q|Quit|
 
 ### Log Screen
