@@ -7,7 +7,8 @@ use crate::{
     ui::model::{
         BranchCreateDialogState, BranchDeleteDialogState, BranchMergeDialogState,
         CombineCommitDialogState, CombineMode, CommandDialogState, CommitDialogState, Dialog,
-        FileScreenFocus, Mode, PushConfirmDialogState, Screen, SelectRemoteDialogState, UiState,
+        FileScreenFocus, Mode, PushConfirmDialogState, Screen, SelectRemoteBranchDialogState,
+        SelectRemoteDialogState, UiState,
     },
 };
 
@@ -56,6 +57,10 @@ fn handle_key_event(event: &KeyEvent, ui: &UiState) -> Message {
             Dialog::RevertConfirmDialog(_) => handle_revert_confirm_dialog_event(event),
             Dialog::CombineCommitDialog(state) => handle_combine_dialog_event(event, state),
             Dialog::SelectRemoteDialog(state) => handle_select_remote_dialog(event, state),
+            Dialog::SelectRemoteBranchDialog(state) => {
+                handle_select_remote_branch_dialog(event, state)
+            }
+            Dialog::Help(_) => handle_help_dialog_event(event),
         }
     } else {
         // グローバルキーバインド (q, 1~4, ?, :, F, R)
@@ -79,7 +84,7 @@ fn handle_global_evnet(event: &KeyEvent) -> Option<Message> {
         KeyCode::Char('q') => Some(Message::Quit),
         KeyCode::Char('F') => Some(Message::Fetch),
         KeyCode::Char('P') => Some(Message::PreparePush),
-        KeyCode::Char('L') => Some(Message::PreparePull),
+        KeyCode::Char('L') => Some(Message::Pull),
         KeyCode::Char('R') => Some(Message::Reload),
         KeyCode::Char(':') => Some(Message::OpenCommandPalette),
         KeyCode::Char('?') => Some(Message::OpenHelpDialog), // ヘルプ/コマンドパレット
@@ -231,10 +236,36 @@ fn handle_select_remote_dialog(key: &KeyEvent, _state: &SelectRemoteDialogState)
     }
 }
 
+fn handle_select_remote_branch_dialog(
+    key: &KeyEvent,
+    _state: &SelectRemoteBranchDialogState,
+) -> Message {
+    match key.code {
+        KeyCode::Enter => Message::RemoteBranchSelected,
+        KeyCode::Down | KeyCode::Char('j') => Message::SelectNext,
+        KeyCode::Up | KeyCode::Char('k') => Message::SelectPrev,
+        _ => Message::None,
+    }
+}
+
 /// 確認ダイアログのキーバインドを定義
 fn handle_confirm_dialog_event(event: &KeyEvent) -> Message {
     match event.code {
         KeyCode::Enter => Message::ConfrimDialogAccepted,
+        _ => Message::None,
+    }
+}
+
+/// Helpダイアログのキーバインドを定義
+fn handle_help_dialog_event(event: &KeyEvent) -> Message {
+    match event.code {
+        KeyCode::Char('?') | KeyCode::Char('q') => Message::CloseDialog,
+        KeyCode::Down | KeyCode::Char('j') => Message::SelectNext,
+        KeyCode::Up | KeyCode::Char('k') => Message::SelectPrev,
+        KeyCode::PageDown => Message::JumpDown,
+        KeyCode::PageUp => Message::JumpUp,
+        KeyCode::Char('d') if event.modifiers.contains(KeyModifiers::CONTROL) => Message::JumpDown,
+        KeyCode::Char('u') if event.modifiers.contains(KeyModifiers::CONTROL) => Message::JumpUp,
         _ => Message::None,
     }
 }
@@ -656,6 +687,74 @@ mod tests {
         let event_esc = make_key_event(KeyCode::Esc);
         assert!(matches!(
             event_to_message(&event_esc, &ui),
+            Message::CloseDialog
+        ));
+    }
+
+    #[test]
+    fn test_event_to_message_help_dialog() {
+        let mut ui = UiState::default();
+
+        // 通常時に '?' を押すと OpenHelpDialog が返ること
+        let event_help = make_key_event(KeyCode::Char('?'));
+        assert!(matches!(
+            event_to_message(&event_help, &ui),
+            Message::OpenHelpDialog
+        ));
+
+        // Helpダイアログ表示中のキーバインド
+        ui.dialog = Some(Dialog::Help(Default::default()));
+
+        assert!(matches!(
+            event_to_message(&make_key_event(KeyCode::Char('j')), &ui),
+            Message::SelectNext
+        ));
+        assert!(matches!(
+            event_to_message(&make_key_event(KeyCode::Down), &ui),
+            Message::SelectNext
+        ));
+        assert!(matches!(
+            event_to_message(&make_key_event(KeyCode::Char('k')), &ui),
+            Message::SelectPrev
+        ));
+        assert!(matches!(
+            event_to_message(&make_key_event(KeyCode::Up), &ui),
+            Message::SelectPrev
+        ));
+        assert!(matches!(
+            event_to_message(&make_key_event(KeyCode::PageDown), &ui),
+            Message::JumpDown
+        ));
+        assert!(matches!(
+            event_to_message(&make_key_event(KeyCode::PageUp), &ui),
+            Message::JumpUp
+        ));
+        let ctrl_d = Event::Key(KeyEvent {
+            code: KeyCode::Char('d'),
+            modifiers: KeyModifiers::CONTROL,
+            kind: KeyEventKind::Press,
+            state: KeyEventState::empty(),
+        });
+        assert!(matches!(event_to_message(&ctrl_d, &ui), Message::JumpDown));
+
+        let ctrl_u = Event::Key(KeyEvent {
+            code: KeyCode::Char('u'),
+            modifiers: KeyModifiers::CONTROL,
+            kind: KeyEventKind::Press,
+            state: KeyEventState::empty(),
+        });
+        assert!(matches!(event_to_message(&ctrl_u, &ui), Message::JumpUp));
+
+        assert!(matches!(
+            event_to_message(&make_key_event(KeyCode::Char('?')), &ui),
+            Message::CloseDialog
+        ));
+        assert!(matches!(
+            event_to_message(&make_key_event(KeyCode::Char('q')), &ui),
+            Message::CloseDialog
+        ));
+        assert!(matches!(
+            event_to_message(&make_key_event(KeyCode::Esc), &ui),
             Message::CloseDialog
         ));
     }

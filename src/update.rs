@@ -19,6 +19,7 @@ use crate::{
     app::Application,
     file,
     git::{
+        command,
         model::{Commit, CommitDetail, DiffFile, FileStatus, MergeOption, ResetMode},
         patch::create_hunk_patch,
         runner,
@@ -27,12 +28,14 @@ use crate::{
     message::{Message, Operation},
     ui::{
         common::{self, calc_commit_detail_row},
+        dialog::help::help_line_count,
         model::{
             BranchCreateDialogState, BranchDeleteDialogState, BranchDeleteOption,
             BranchMergeDialogState, CombineCommitDialogState, CombineMode, CommandDialogState,
-            CommitDialogState, ConfirmDialogState, Dialog, DiffFileView, FileScreenFocus, HunkMeta,
-            Mode, OperationLogKind, PendingHunkFocus, PushConfirmDialogState, RepositorySummary,
-            ResetConfirmDialogState, RevertConfirmDialogState, Screen, ScreenState,
+            CommitDialogState, ConfirmDialogState, Dialog, DiffFileView, FileScreenFocus,
+            HelpDialogState, HunkMeta, Mode, OperationLogKind, PendingHunkFocus,
+            PushConfirmDialogState, RepositorySummary, ResetConfirmDialogState,
+            RevertConfirmDialogState, Screen, ScreenState, SelectRemoteBranchDialogState,
             SelectRemoteDialogState,
         },
     },
@@ -52,6 +55,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<bool> {
         Message::NavigateTo(screen) => navigate_to(screen, app),
         Message::NextScreen => next_screen(app),
         Message::OpenCommandPalette => open_command_palette(app),
+        Message::OpenHelpDialog => open_help_dialog(app),
         Message::OpenBranchCreateDialog => open_branch_create_dialog(app),
         Message::OpenBranchDeleteDialog => open_branch_delete_dialog(app),
         Message::ToggleBranchDeleteOption => toggle_branch_delete_option(app),
@@ -97,12 +101,11 @@ pub fn update(message: Message, app: &mut Application) -> Result<bool> {
         Message::PreparePush => prepare_push(app),
         Message::PrepareRebase => prepare_rebase(app),
         Message::Rebase(branch_name) => rebase(app, &branch_name),
-        Message::PreparePull => prepare_pull(app),
+        Message::Pull => prepare_pull(app),
         Message::ConfirmUpstream {
             has_upstream,
             operation,
         } => confirm_upstream(app, has_upstream, operation),
-        Message::Pull => pull(app),
         Message::PrepareReset => prepare_reset(app),
         Message::Reset => reset(app),
         Message::PrepareRevert => prepare_revert(app),
@@ -126,6 +129,7 @@ pub fn update(message: Message, app: &mut Application) -> Result<bool> {
         Message::Resize(_, _) => Ok(true),
         Message::PrepareExecCommand(command) => prepare_exec_external_command(command, app),
         Message::RemoteSelected => on_remote_selected(app),
+        Message::RemoteBranchSelected => on_remote_branch_selected(app),
         _ => Ok(false),
     }
 }
@@ -232,6 +236,12 @@ fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Re
                     .file_screen_state
                     .file_select
                     .selected_index = index;
+            } else {
+                // Discardなどでファイルが存在しない場合はカーソルをリセットして抜ける
+                let status = &mut app.app_state.ui_state.file_screen_state;
+                status.reset_cursor();
+                status.focus = FileScreenFocus::Files;
+                return Ok(true);
             }
         }
         app.app_state
@@ -360,11 +370,18 @@ fn prepare_combine(app: &mut Application) -> Result<bool> {
             let from = f.min(t);
             let to = f.max(t);
 
-            let todo_commits = &app.app_state.repo_state.commits[from..to + 1];
+            let commits = &app.app_state.repo_state.commits;
+            let todo_commits = &commits[from..=to];
             let check: Vec<&Commit> = todo_commits
                 .into_iter()
                 .filter(|commit| commit.is_merge())
                 .collect();
+
+            // 経路にマージコミットを含むか
+            let route_check = command::get_first_parent_marge_commit(
+                &app.git_service.root_path,
+                &commits[to].hash,
+            )?;
             if to == from {
                 // 一つしか選択されなかった場合
                 let alert_msg = "Please select at least two commits to combine.";
@@ -374,6 +391,12 @@ fn prepare_combine(app: &mut Application) -> Result<bool> {
             } else if !check.is_empty() {
                 // マージコミットを含んでいた場合
                 let alert_msg = "Cannot combine commits containing merge commits.";
+                app.app_state
+                    .ui_state
+                    .add_log(alert_msg, OperationLogKind::Alert);
+            } else if !route_check.stdout.is_empty() {
+                // ターゲットから最新コミットまでにマージコミットが存在した場合
+                let alert_msg = "Cannot combine commits across merge commits.";
                 app.app_state
                     .ui_state
                     .add_log(alert_msg, OperationLogKind::Alert);
@@ -393,6 +416,7 @@ fn prepare_combine(app: &mut Application) -> Result<bool> {
 /// コミットをまとめる処理
 fn combine(app: &mut Application, mode: CombineMode) -> Result<bool> {
     let screen_state = &mut app.app_state.ui_state.log_screen_state;
+    let commits = &app.app_state.repo_state.commits;
     let save_dir = &app.app_state.temp_file_dir;
     let mut reword_path: PathBuf = PathBuf::default();
     let mut log_message: String = "Combine commits by fixup".to_string();
@@ -400,7 +424,7 @@ fn combine(app: &mut Application, mode: CombineMode) -> Result<bool> {
         (Some(f), Some(t)) => {
             let from = f.min(t);
             let to = f.max(t);
-            let todo_commits = &app.app_state.repo_state.commits[0..to + 1];
+            let todo_commits = &commits[0..=to];
             // todoファイルを作成
             let todo_path = file::create_combine_todo(todo_commits, from, to, mode, save_dir)?;
             // editファイルを作成
@@ -417,11 +441,12 @@ fn combine(app: &mut Application, mode: CombineMode) -> Result<bool> {
                 app.sender.clone(),
                 todo_path,
                 reword_path,
-                to + 1,
+                commits[to].hash.clone(),
                 log_message,
             );
             // 複数選択モード解除
             screen_state.mode = Mode::List;
+            screen_state.selection.selected_index = from; // 配列の範囲外に溢れないようにする
         }
         _ => {
             bail!("failed to get selection commits range.");
@@ -612,6 +637,13 @@ fn open_command_palette(app: &mut Application) -> Result<bool> {
     Ok(true)
 }
 
+/// Helpダイアログを開く
+fn open_help_dialog(app: &mut Application) -> Result<bool> {
+    let state = HelpDialogState::new(help_line_count());
+    app.app_state.ui_state.dialog = Some(Dialog::Help(state));
+    Ok(true)
+}
+
 /// Branch作成ダイアログを開く
 fn open_branch_create_dialog(app: &mut Application) -> Result<bool> {
     let state = BranchCreateDialogState {};
@@ -703,6 +735,13 @@ fn select_next(app: &mut Application) -> Result<bool> {
             Dialog::SelectRemoteDialog(state) => {
                 let remotes = &app.app_state.repo_state.remotes;
                 state.selection.select_next(remotes.len());
+            }
+            Dialog::SelectRemoteBranchDialog(state) => {
+                let branches = &app.app_state.repo_state.get_remote_branches();
+                state.selection.select_next(branches.len());
+            }
+            Dialog::Help(state) => {
+                state.scroll.select_next(state.total_lines);
             }
             _ => {}
         };
@@ -855,6 +894,12 @@ fn select_prev(app: &mut Application) -> Result<bool> {
             Dialog::SelectRemoteDialog(state) => {
                 state.selection.select_prev();
             }
+            Dialog::SelectRemoteBranchDialog(state) => {
+                state.selection.select_prev();
+            }
+            Dialog::Help(state) => {
+                state.scroll.select_prev();
+            }
             _ => {}
         };
     } else {
@@ -931,6 +976,12 @@ fn select_prev(app: &mut Application) -> Result<bool> {
 /// カーソルを大きく上に移動
 fn jump_up(app: &mut Application) -> Result<bool> {
     let ui_state = &mut app.app_state.ui_state;
+    if let Some(dialog) = ui_state.dialog.as_mut() {
+        if let Dialog::Help(state) = dialog {
+            state.scroll.jump_up();
+        }
+        return Ok(true);
+    }
     match ui_state.current_screen {
         Screen::Log => {
             if ui_state.log_screen_state.mode == Mode::List {
@@ -976,6 +1027,12 @@ fn jump_up(app: &mut Application) -> Result<bool> {
 /// カーソルを大きく下に移動
 fn jump_down(app: &mut Application) -> Result<bool> {
     let ui_state = &mut app.app_state.ui_state;
+    if let Some(dialog) = ui_state.dialog.as_mut() {
+        if let Dialog::Help(state) = dialog {
+            state.scroll.jump_down(state.total_lines);
+        }
+        return Ok(true);
+    }
     let repo_state = &app.app_state.repo_state;
     match ui_state.current_screen {
         Screen::Log => {
@@ -1498,7 +1555,7 @@ fn amend_commit(app: &mut Application, message: String) -> Result<bool> {
                 runner::exec_amend_commit(app.git_service.clone(), app.sender.clone(), message);
             } else {
                 // reword, editファイルを生成
-                let commits = &app.app_state.repo_state.commits[0..(index + 1)];
+                let commits = &app.app_state.repo_state.commits[0..=index];
                 let todo_path = file::create_reword_todo_file(
                     commits,
                     &commit.hash,
@@ -1512,7 +1569,7 @@ fn amend_commit(app: &mut Application, message: String) -> Result<bool> {
                     app.sender.clone(),
                     todo_path,
                     reword_path,
-                    index + 1,
+                    commits[index].hash.clone(),
                     "Edit commit message".to_string(),
                 );
             }
@@ -1847,12 +1904,12 @@ fn confirm_upstream(
     match operation {
         Operation::Pull => {
             if has_upstream {
-                update(Message::Pull, app)?;
+                pull(app, None)?;
             } else {
-                app.app_state.ui_state.add_log(
-                    "Cannot pull: no upstream branch is configured for the current branch.",
-                    OperationLogKind::Alert,
-                );
+                // TODO: アップストリームを持たない場合はリモートブランチから選ぶようにする
+                app.app_state.ui_state.dialog = Some(Dialog::SelectRemoteBranchDialog(
+                    SelectRemoteBranchDialogState::default(),
+                ))
             }
         }
         Operation::Push => {
@@ -1891,6 +1948,18 @@ fn confirm_upstream(
     Ok(true)
 }
 
+fn on_remote_branch_selected(app: &mut Application) -> Result<bool> {
+    let branches = app.app_state.repo_state.get_remote_branches();
+    if let Some(Dialog::SelectRemoteBranchDialog(state)) = &app.app_state.ui_state.dialog.take() {
+        let index = state.selection.selected_index;
+        let Some(branch) = branches.get(index) else {
+            bail!("failed to get remote branch");
+        };
+        pull(app, Some(branch.name.clone()))?;
+    }
+    Ok(true)
+}
+
 fn open_select_remote_dialog(app: &mut Application, operation: Operation) -> Result<bool> {
     let state = SelectRemoteDialogState::new(operation);
     app.app_state.ui_state.dialog = Some(Dialog::SelectRemoteDialog(state));
@@ -1919,13 +1988,13 @@ fn on_remote_selected(app: &mut Application) -> Result<bool> {
     Ok(true)
 }
 
-fn pull(app: &mut Application) -> Result<bool> {
+fn pull(app: &mut Application, remote_branch: Option<String>) -> Result<bool> {
     if !app.app_state.ui_state.has_process() {
         app.app_state
             .ui_state
             .set_active_process(&format!("Pulling..."));
 
-        runner::exec_pull(app.git_service.clone(), app.sender.clone());
+        runner::exec_pull(app.git_service.clone(), app.sender.clone(), remote_branch);
     } else {
         app.app_state
             .ui_state
@@ -2596,10 +2665,14 @@ mod tests {
         app.app_state.repo_state.branches = vec![
             crate::git::model::Branch {
                 name: "main".to_string(),
+                commit_hash: "0000000".to_string(),
+                branch_type: crate::git::model::BranchType::Local,
                 is_head: true,
             },
             crate::git::model::Branch {
                 name: "feature/test".to_string(),
+                commit_hash: "1111111".to_string(),
+                branch_type: crate::git::model::BranchType::Local,
                 is_head: false,
             },
         ];
@@ -2656,5 +2729,56 @@ mod tests {
         // 5. ConfirmDeleteBranch -> 実行中
         let _ = update(Message::ConfirmDeleteBranch, &mut app);
         assert!(app.app_state.ui_state.has_process());
+    }
+
+    #[test]
+    fn test_help_dialog_open_scroll_and_close() {
+        let mut app = create_test_app();
+
+        // Helpダイアログを開く
+        let res = update(Message::OpenHelpDialog, &mut app).expect("open help dialog");
+        assert!(res);
+        let total = match &app.app_state.ui_state.dialog {
+            Some(Dialog::Help(state)) => {
+                assert_eq!(state.scroll.selected_index, 0);
+                assert!(state.total_lines > 10);
+                state.total_lines
+            }
+            _ => panic!("Dialog::Help should be open"),
+        };
+
+        // 1行下へ・1行上へ
+        update(Message::SelectNext, &mut app).expect("select next");
+        if let Some(Dialog::Help(state)) = &app.app_state.ui_state.dialog {
+            assert_eq!(state.scroll.selected_index, 1);
+        } else {
+            panic!("Dialog::Help should be open");
+        }
+
+        update(Message::SelectPrev, &mut app).expect("select prev");
+        if let Some(Dialog::Help(state)) = &app.app_state.ui_state.dialog {
+            assert_eq!(state.scroll.selected_index, 0);
+        } else {
+            panic!("Dialog::Help should be open");
+        }
+
+        // 10行ジャンプ下・上
+        update(Message::JumpDown, &mut app).expect("jump down");
+        if let Some(Dialog::Help(state)) = &app.app_state.ui_state.dialog {
+            assert_eq!(state.scroll.selected_index, 10.min(total - 1));
+        } else {
+            panic!("Dialog::Help should be open");
+        }
+
+        update(Message::JumpUp, &mut app).expect("jump up");
+        if let Some(Dialog::Help(state)) = &app.app_state.ui_state.dialog {
+            assert_eq!(state.scroll.selected_index, 0);
+        } else {
+            panic!("Dialog::Help should be open");
+        }
+
+        // 閉じる
+        update(Message::CloseDialog, &mut app).expect("close dialog");
+        assert!(app.app_state.ui_state.dialog.is_none());
     }
 }

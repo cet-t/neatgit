@@ -75,8 +75,14 @@ pub fn log(path: &PathBuf, branch: Option<&str>) -> Result<String> {
 }
 
 /// Branch取得
-pub fn branch(path: &PathBuf) -> Result<String> {
-    git_string(path, &["branch", "--format=%(HEAD)%09%(refname:short)"])
+pub fn get_branch(repo_path: &Path) -> Result<String> {
+    let args = &[
+        "for-each-ref",
+        "--format=%(refname)%00%(refname:short)%00%(objectname)%00%(symref)%00%(HEAD)",
+        "refs/heads/",
+        "refs/remotes/",
+    ];
+    git_raw_string(repo_path, args)
 }
 
 /// fetchの実行
@@ -110,8 +116,16 @@ pub fn get_head(path: &PathBuf) -> Result<String> {
 }
 
 /// Git pull コマンド
-pub fn pull(path: &PathBuf) -> Result<Output> {
-    git_output(path, &["pull"])
+pub fn pull(path: &PathBuf, remote_brench: Option<&str>) -> Result<Output> {
+    if let Some(branch) = remote_brench {
+        let chunk: Vec<&str> = branch.split('/').collect();
+        if chunk.len() < 2 {
+            bail!("failed to parse remote branch");
+        }
+        git_output(path, &["pull", chunk[0], chunk[1]])
+    } else {
+        git_output(path, &["pull"])
+    }
 }
 
 /// UpStreamの確認をするコマンド
@@ -352,11 +366,12 @@ pub fn interactive_rebase(
     repo_path: &Path,
     todo_path: &Path,
     reword_path: &Path,
-    rebase_depth: usize,
+    base_point: &str,
 ) -> Result<Output> {
-    let git_editor = dotenvy::var("YAGIT_GIT_EDITOR").unwrap_or("yagit edit-helper".to_string());
-    let depth = format!("HEAD~{}", rebase_depth);
-    let args = &["rebase", "-i", &depth];
+    let git_editor =
+        dotenvy::var("NEATGIT_GIT_EDITOR").unwrap_or("neatgit edit-helper".to_string());
+    let target = format!("{}^", base_point);
+    let args = &["rebase", "-i", &target];
     let output = Command::new("git")
         .current_dir(repo_path)
         .env(
@@ -376,6 +391,19 @@ pub fn interactive_rebase(
     }
 
     Ok(output)
+}
+
+/// 第一親経路のマージコミットを取得
+pub fn get_first_parent_marge_commit(repo_path: &Path, base_point: &str) -> Result<Output> {
+    let range = format!("{}^..HEAD", base_point);
+    let check = git_output(
+        repo_path,
+        &["rev-list", "--first-parent", "--merges", &range],
+    )?;
+    if !check.status.success() {
+        bail!("failed get merge commit for prepare combine commit");
+    }
+    Ok(check)
 }
 
 /// スタッシュのパッチを表示

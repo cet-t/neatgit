@@ -1,8 +1,8 @@
 use color_eyre::eyre::{OptionExt, Result};
 
 use crate::git::model::{
-    Branch, Commit, CommitDetail, DiffFile, DiffLine, DiffLineKind, DiffStat, FileStatus, GitFile,
-    Hunk, HunkHeader, Stash,
+    Branch, BranchType, Commit, CommitDetail, DiffFile, DiffLine, DiffLineKind, DiffStat,
+    FileStatus, GitFile, Hunk, HunkHeader, Stash,
 };
 use std::{path::PathBuf, vec};
 
@@ -196,18 +196,34 @@ pub fn parse_log(output: String) -> Vec<Commit> {
 
 pub fn parse_branch(output: String) -> Vec<Branch> {
     let mut branches = Vec::new();
-    for line in output.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+    for line in output.split('\n') {
+        let chunk: Vec<&str> = line.split('\0').collect();
+
+        if chunk.len() != 5 {
             continue;
         }
-        let is_head = trimmed.starts_with('*');
-        let name = if is_head {
-            trimmed.trim_start_matches('*').trim().to_string()
+
+        if !(chunk[0].starts_with("refs/heads/") || chunk[0].starts_with("refs/remotes/")) {
+            continue;
+        }
+
+        let branch_type = if chunk[0].starts_with("refs/heads/") {
+            BranchType::Local
         } else {
-            trimmed.to_string()
+            BranchType::Remote
         };
-        branches.push(Branch { name, is_head });
+        let name = chunk[1].to_string();
+        let commit_hash = chunk[2].to_string();
+        let symref = chunk[3];
+        let is_head = chunk[4] == "*";
+        if symref.is_empty() {
+            branches.push(Branch {
+                name,
+                commit_hash,
+                branch_type,
+                is_head,
+            });
+        }
     }
     branches
 }
@@ -730,33 +746,56 @@ a|b|c|d|
 
     #[test]
     fn test_parse_branch() {
-        let output = "*\tmain\n\tdevelop\n\tfeature/login\n".to_string();
+        let output = [
+            "refs/heads/main\0main\0abc1234\0\0*",
+            "refs/heads/develop\0develop\0def5678\0\0 ",
+            "refs/heads/feature/login\0feature/login\0999aaaa\0\0 ",
+            "",
+        ]
+        .join("\n");
 
         let branches = parse_branch(output);
 
         assert_eq!(branches.len(), 3);
         assert!(branches[0].is_head);
         assert_eq!(branches[0].name, "main");
+        assert_eq!(branches[0].commit_hash, "abc1234");
+        assert_eq!(branches[0].branch_type, BranchType::Local);
 
         assert!(!branches[1].is_head);
         assert_eq!(branches[1].name, "develop");
+        assert_eq!(branches[1].commit_hash, "def5678");
+        assert_eq!(branches[1].branch_type, BranchType::Local);
+
+        assert!(!branches[2].is_head);
+        assert_eq!(branches[2].name, "feature/login");
+        assert_eq!(branches[2].commit_hash, "999aaaa");
+        assert_eq!(branches[2].branch_type, BranchType::Local);
     }
 
     #[test]
     fn test_parse_branch_edge_cases() {
-        // リモートブランチや特殊なフォーマット
-        let output = "\
-* (HEAD detached at 1234567)
-  remotes/origin/main
-  \
-"
-        .to_string();
+        // リモートブランチ、symref、不正フォーマット、対象外refの扱い
+        let output = [
+            "refs/heads/main\0main\01111111\0\0*",
+            "refs/remotes/origin/HEAD\0origin/HEAD\01111111\0refs/remotes/origin/main\0 ",
+            "refs/remotes/origin/main\0origin/main\02222222\0\0 ",
+            "refs/tags/v1.0.0\0v1.0.0\03333333\0\0 ",
+            "invalid_line_without_nul",
+            "   ",
+        ]
+        .join("\n");
         let branches = parse_branch(output);
         assert_eq!(branches.len(), 2);
         assert!(branches[0].is_head);
-        assert_eq!(branches[0].name, "(HEAD detached at 1234567)");
+        assert_eq!(branches[0].name, "main");
+        assert_eq!(branches[0].commit_hash, "1111111");
+        assert_eq!(branches[0].branch_type, BranchType::Local);
+
         assert!(!branches[1].is_head);
-        assert_eq!(branches[1].name, "remotes/origin/main");
+        assert_eq!(branches[1].name, "origin/main");
+        assert_eq!(branches[1].commit_hash, "2222222");
+        assert_eq!(branches[1].branch_type, BranchType::Remote);
     }
 
     #[test]

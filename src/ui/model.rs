@@ -285,6 +285,21 @@ pub struct StashScreenState {
 
 // Dialog State
 #[derive(Debug, Default)]
+pub struct HelpDialogState {
+    pub scroll: ListSelection,
+    pub total_lines: usize,
+}
+
+impl HelpDialogState {
+    pub fn new(total_lines: usize) -> Self {
+        Self {
+            scroll: ListSelection::default(),
+            total_lines,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
 pub struct CommandDialogState {}
 
 #[derive(Debug, Default)]
@@ -436,6 +451,8 @@ pub enum Dialog {
     RevertConfirmDialog(RevertConfirmDialogState),
     CombineCommitDialog(CombineCommitDialogState),
     SelectRemoteDialog(SelectRemoteDialogState),
+    SelectRemoteBranchDialog(SelectRemoteBranchDialogState),
+    Help(HelpDialogState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -504,6 +521,12 @@ impl SelectRemoteDialogState {
             operation,
         }
     }
+}
+
+#[derive(Debug, Default)]
+pub struct SelectRemoteBranchDialogState {
+    pub selection: ListSelection,
+    pub list_state: ListState,
 }
 
 /// コミットのまとめ方の種類

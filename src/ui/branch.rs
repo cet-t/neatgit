@@ -21,7 +21,8 @@ pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
     let [left, right] =
         Layout::horizontal([Constraint::Percentage(30), Constraint::Percentage(70)]).areas(area);
 
-    let branch_list = List::new(create_branch_list(&app.app_state.repo_state.branches))
+    let local_branches = &app.app_state.repo_state.get_local_branches();
+    let branch_list = List::new(create_branch_list(local_branches))
         .block(
             Block::bordered()
                 .border_type(BorderType::Rounded)
@@ -89,7 +90,7 @@ pub fn render(frame: &mut Frame, app: &mut Application, area: Rect) {
     }
 }
 
-fn create_branch_list<'a>(branches: &'a [Branch]) -> Vec<ListItem<'a>> {
+fn create_branch_list<'a>(branches: &'a [&Branch]) -> Vec<ListItem<'a>> {
     branches
         .iter()
         .map(|branch| {

@@ -18,6 +18,20 @@ impl RepositoryState {
     pub fn current_branch(&self) -> Option<&Branch> {
         self.branches.iter().find(|b| b.is_head)
     }
+
+    pub fn get_local_branches(&self) -> Vec<&Branch> {
+        self.branches
+            .iter()
+            .filter(|branch| branch.branch_type == BranchType::Local)
+            .collect()
+    }
+
+    pub fn get_remote_branches(&self) -> Vec<&Branch> {
+        self.branches
+            .iter()
+            .filter(|branch| branch.branch_type == BranchType::Remote)
+            .collect()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -77,7 +91,15 @@ pub struct StashDetail {
 #[derive(Debug)]
 pub struct Branch {
     pub name: String,
+    pub commit_hash: String,
+    pub branch_type: BranchType,
     pub is_head: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum BranchType {
+    Local,
+    Remote,
 }
 
 #[derive(Debug, Clone, Default)]
