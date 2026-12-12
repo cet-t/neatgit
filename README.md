@@ -231,7 +231,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ## License
 
-NeatGit is distributed under the [MIT License](LICENCE).
+NeatGit is distributed under the [MIT License](LICENSE).
 
 ## Author
 
