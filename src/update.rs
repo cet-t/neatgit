@@ -236,6 +236,12 @@ fn finish_git(result: ServiceResult, log_msg: &str, app: &mut Application) -> Re
                     .file_screen_state
                     .file_select
                     .selected_index = index;
+            } else {
+                // Discardなどでファイルが存在しない場合はカーソルをリセットして抜ける
+                let status = &mut app.app_state.ui_state.file_screen_state;
+                status.reset_cursor();
+                status.focus = FileScreenFocus::Files;
+                return Ok(true);
             }
         }
         app.app_state
